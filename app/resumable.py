@@ -142,6 +142,7 @@ class ResumableBuffer:
         self.delivered_at: Optional[float] = None
         self.has_model_output = False
         self.saw_midstream_error = False
+        self.console_aborted = False
         self.byte_size: int = 0
         self.readers = 0
         self.last_reader_left_at: Optional[float] = None
@@ -413,6 +414,10 @@ class DetachedRequest:
         except Exception:
             return False
 
+    def mark_console_aborted(self) -> None:
+        if self._buf is not None:
+            self._buf.console_aborted = True
+
     def __getattr__(self, item):
         return getattr(self._request, item)
 
@@ -442,6 +447,14 @@ async def pump_stream(buf: ResumableBuffer, body_iterator: AsyncIterator[Any]) -
                 buf.saw_midstream_error = True
             is_real_output = is_real_output_frame(text)
             await buf.append(frame_with_id(buf.next_seq, text), is_model_output=is_real_output)
+
+        if buf.console_aborted:
+            if not buf.events or not buf.events[-1].strip().endswith("[DONE]"):
+                await buf.append(frame_with_id(buf.next_seq, DONE_FRAME), is_model_output=False)
+            await buf.finish("error", error="控制台手动中止。")
+            await resumable_store.drop(buf.id)
+            print(f"🛑 [续传缓冲] {buf.id} 收到控制台手动中止信号，已立即结束流并清理缓冲。")
+            return
 
         if not buf.events or not buf.events[-1].strip().endswith("[DONE]"):
             await buf.append(frame_with_id(buf.next_seq, DONE_FRAME), is_model_output=False)

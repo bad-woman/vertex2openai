@@ -1,0 +1,19 @@
+{
+  "name": "agentplatform2api 控制台",
+  "short_name": "agentplatform2api",
+  "description": "Vertex AI Express API Key 与 Studio Cookie 双通道代理控制台",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f0d0b",
+  "theme_color": "#dbf4ff",
+  "icons": [
+    {
+      "src": "/static/avatar.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    }
+  ]
+}

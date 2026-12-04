@@ -4,13 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#e8f7ff" />
+  <meta name="theme-color" content="#dbf4ff" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="agentplatform2api" />
   <meta name="description" content="agentplatform2api 控制台：管理 Vertex AI Express API Key 与 Studio Cookie 双通道凭证池、分模型推理参数与实时调用遥测。" />
   <title>数据概览 · agentplatform2api</title>
+  <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/webp" href="/static/avatar.webp" />
+  <link rel="apple-touch-icon" href="/static/avatar.webp" />
   <script>
     (function () {
-      var valid = { "sky-day": "#e8f7ff", "paper-day": "#f5efe4", "pop-day": "#fffdf2", "star-night": "#070d19", "lacquer-night": "#0f0a0c", "vinyl-night": "#100f0d" };
+      var valid = { "sky-day": "#dbf4ff", "paper-day": "#ece2d0", "pop-day": "#fff5cc", "star-night": "#060c18", "lacquer-night": "#0e080b", "vinyl-night": "#0f0d0b" };
       var migrate = { "sakura-day": "paper-day", "sky-night": "star-night", "sakura-night": "lacquer-night", "hud-night": "lacquer-night" };
       var saved = "";
       try { saved = localStorage.getItem("ap2a_theme") || ""; } catch (e) {}
@@ -48,33 +54,47 @@
       <div class="truncate">
         <div class="brand-title" translate="no">agentplatform2api</div>
       </div>
-      <span class="live-dot" title="服务在线" aria-hidden="true"></span>
+      <span class="mob-ch-pill" id="mobChannelPill" title="当前主用上游通道">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="mobChannelText" translate="no">Express</span>
+      </span>
     </div>
     <div class="mobile-top-actions">
-      <button class="btn-icon" id="mobFxBtn" type="button" onclick="toggleFxPaused()" aria-pressed="false" aria-label="暂停或恢复氛围动效" title="氛围动效：开">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></svg>
+      <button class="mob-theme-pill-btn" id="mobThemeBtn" type="button" onclick="toggleMobileThemeSheet()" aria-expanded="false" aria-controls="mobileThemeSheet" aria-label="切换主题与偏好设置" title="切换主题与偏好设置">
+        <span class="theme-swatch swatch-sky-day mob-theme-orb" id="mobThemeOrb" aria-hidden="true"></span>
+        <span id="mobThemeShort">晴空</span>
       </button>
-      <button class="btn-icon" id="mobSfxBtn" type="button" onclick="toggleSfx()" aria-pressed="false" aria-label="切换触控音效" title="触控音效：关">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
-      </button>
-      <button class="btn-icon" id="mobThemeBtn" type="button" popovertarget="mobileThemePopover" aria-label="切换主题" title="切换主题">
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
-      </button>
-      <button class="btn-icon" id="mobCopyBtn" type="button" aria-label="复制 /v1 地址" title="复制 /v1 地址">
+      <button class="btn-icon" id="mobCopyBtn" type="button" aria-label="复制 /v1 接口地址" title="复制 /v1 接口地址">
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
       </button>
     </div>
   </header>
 
-  <!-- Mobile Theme Popover -->
-  <div class="mobile-popover" id="mobileThemePopover" popover="auto" role="region" aria-label="主题配色切换">
-    <div class="sidebar-label">
-      <span>主题配色</span>
-      <span id="mobThemeName" class="text-primary-val">晴空汽水</span>
+  <!-- Mobile Theme & Preferences Bottom Sheet (Click-Triggered, Zero Edge-Swipe Conflict) -->
+  <div class="mob-sheet-scrim" id="mobSheetScrim" onclick="closeMobileThemeSheet()" aria-hidden="true"></div>
+  <div class="mob-sheet" id="mobileThemeSheet" role="dialog" aria-modal="true" aria-labelledby="mobSheetTitle" aria-hidden="true">
+    <div class="mob-sheet-head">
+      <div class="mob-sheet-head-left">
+        <span class="mob-sheet-title" id="mobSheetTitle">主题外观与偏好</span>
+        <span id="mobThemeName" class="pill primary">晴空汽水</span>
+      </div>
+      <button type="button" class="mob-sheet-close" id="mobSheetCloseBtn" onclick="closeMobileThemeSheet()" aria-label="关闭主题面板">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
-    <div class="theme-grid" id="mobThemeGrid"></div>
-    <div class="popover-foot">
-      <span class="muted-note" id="mobUptimeText">运行中</span>
+    <div class="theme-grid" id="mobThemeGrid" role="group" aria-label="选择主题配色"></div>
+    <div class="mob-sheet-toggles">
+      <button type="button" class="mob-sheet-toggle-btn" id="mobSheetFxBtn" onclick="toggleFxPaused()" aria-pressed="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></svg>
+        <span id="mobSheetFxText">氛围动效：开</span>
+      </button>
+      <button type="button" class="mob-sheet-toggle-btn" id="mobSheetSfxBtn" onclick="toggleSfx()" aria-pressed="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        <span id="mobSheetSfxText">触控音效：关</span>
+      </button>
+    </div>
+    <div class="mob-sheet-foot">
+      <span class="muted-note num" id="mobUptimeText">运行中</span>
       <button type="button" class="btn btn-danger-soft btn-sm" onclick="logout()">退出登录</button>
     </div>
   </div>
@@ -179,7 +199,7 @@
 
           <!-- 4 Core KPI Cards -->
           <div class="kpi-grid">
-            <div class="glass-card kpi-card" style="--kpi-color: var(--primary);">
+            <div class="glass-card kpi-card" data-kpi="total" style="--kpi-color: var(--primary);">
               <div class="kpi-head">
                 <span class="kpi-label">总请求</span>
                 <span class="card-icon">
@@ -190,7 +210,7 @@
               <div class="kpi-foot" id="kpiTotalSub">正在同步统计…</div>
             </div>
 
-            <div class="glass-card kpi-card" style="--kpi-color: var(--success);">
+            <div class="glass-card kpi-card" data-kpi="ok" style="--kpi-color: var(--success);">
               <div class="kpi-head">
                 <span class="kpi-label">成功响应</span>
                 <span class="card-icon mint">
@@ -201,7 +221,7 @@
               <div class="kpi-foot" id="kpiOkSub">待命</div>
             </div>
 
-            <div class="glass-card kpi-card" style="--kpi-color: var(--warning);">
+            <div class="glass-card kpi-card" data-kpi="retry" style="--kpi-color: var(--warning);">
               <div class="kpi-head">
                 <span class="kpi-label">拥堵重试</span>
                 <span class="card-icon warn">
@@ -212,7 +232,7 @@
               <div class="kpi-foot" id="kpiRetrySub">429 / 503 自动换钥挽回</div>
             </div>
 
-            <div class="glass-card kpi-card" style="--kpi-color: var(--danger);">
+            <div class="glass-card kpi-card" data-kpi="err" style="--kpi-color: var(--danger);">
               <div class="kpi-head">
                 <span class="kpi-label">错误 / 拦截</span>
                 <span class="card-icon danger">
@@ -227,7 +247,7 @@
           <!-- Dual-Column Pure SVG Charts -->
           <div class="viz-grid">
             <!-- Left: Health Donut + 7-Day Trend -->
-            <div class="glass-card health-card">
+            <div class="glass-card health-card" data-card="ov-health">
               <div class="card-header card-header-compact">
                 <div class="card-title-group">
                   <span class="card-icon mint">
@@ -269,7 +289,7 @@
             </div>
 
             <!-- Right: Token & Implicit Prefix Cache Radar -->
-            <div class="glass-card token-card">
+            <div class="glass-card token-card" data-card="ov-token">
               <div class="card-header">
                 <div class="card-title-group">
                   <span class="card-icon">
@@ -299,7 +319,7 @@
           </div>
 
           <!-- Per-Model Stats & Performance -->
-          <div class="glass-card">
+          <div class="glass-card" data-card="ov-models">
             <div class="card-header">
               <div class="card-title-group">
                 <span class="card-icon think">
@@ -375,7 +395,7 @@
             </div>
 
             <!-- Express Key Pool -->
-            <div class="glass-card mb-4">
+            <div class="glass-card mb-4" data-card="ch-keys">
               <div class="card-header">
                 <div class="card-title-group">
                   <span class="card-icon">
@@ -408,7 +428,7 @@
             </div>
 
             <!-- Studio Cookie Card -->
-            <div class="glass-card">
+            <div class="glass-card" data-card="ch-cookie">
               <div class="card-header">
                 <div class="card-title-group">
                   <span class="card-icon mint">
@@ -463,7 +483,7 @@
           <div id="channelSubTest" class="is-hidden" role="tabpanel" aria-labelledby="subChanTestBtn">
             <div class="lab-split">
               <!-- Left: Composer -->
-              <div class="glass-card">
+              <div class="glass-card" data-card="lab-send">
                 <div class="card-header card-header-compact">
                   <div class="card-title-group">
                     <span class="card-icon">
@@ -529,7 +549,7 @@
               </div>
 
               <!-- Right: 3-View Anatomy Panel -->
-              <div class="glass-card">
+              <div class="glass-card" data-card="lab-anatomy">
                 <div class="card-header card-header-compact">
                   <div class="card-title-group">
                     <span class="card-icon mint">
@@ -628,30 +648,32 @@
 
           <!-- Sub-tab A: Per-Model Config -->
           <div id="paramsSubModel" role="tabpanel" aria-labelledby="subParamModelBtn">
-            <div class="glass-card scope-card">
-              <div class="flex-between">
-                <div class="flex-row flex-1">
-                  <span class="card-icon">
+            <div class="glass-card scope-card" data-card="pm-scope">
+              <div class="flex-between scope-top-row">
+                <div class="flex-row flex-1 scope-picker-group">
+                  <span class="card-icon scope-card-icon">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                   </span>
                   <div class="scope-picker-wrap">
-                    <label class="field-label mb-1" for="scopeSelect">配置作用域</label>
+                    <div class="scope-label-row">
+                      <label class="field-label mb-1" for="scopeSelect">配置作用域</label>
+                      <span class="pill primary is-hidden" id="ovBadge">已设专属参数</span>
+                    </div>
                     <select class="field-select" id="scopeSelect" translate="no" onchange="handleScopeChange(this.value)">
                       <option value="__global__">全局默认（对所有模型）</option>
                     </select>
                   </div>
-                  <span class="pill primary is-hidden" id="ovBadge">已设专属参数</span>
                 </div>
-                <div class="flex-row">
-                  <button type="button" class="btn btn-ghost btn-sm" id="btnScopeTest" onclick="jumpToModelTest()">
+                <div class="flex-row scope-actions-bar">
+                  <button type="button" class="btn btn-ghost btn-sm scope-btn-sec" id="btnScopeTest" onclick="jumpToModelTest()">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                     去实测此模型
                   </button>
-                  <button type="button" class="btn btn-ghost btn-sm is-hidden" id="btnScopeClear" onclick="clearModelOverride()">
+                  <button type="button" class="btn btn-ghost btn-sm scope-btn-sec is-hidden" id="btnScopeClear" onclick="clearModelOverride()">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                     恢复全局默认
                   </button>
-                  <button type="button" class="btn btn-primary btn-sm" id="btnScopeSave" onclick="saveParams('model')">
+                  <button type="button" class="btn btn-primary btn-sm scope-btn-primary" id="btnScopeSave" onclick="saveParams('model')">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                     <span id="btnScopeSaveText">保存为全局默认</span>
                   </button>
@@ -663,19 +685,16 @@
               </div>
             </div>
 
-            <!-- Live Effective Pipeline Bar -->
-            <div class="glass-card pipeline-card">
-              <div class="pipeline-header">
-                <div class="pipeline-title">当前生效管线（Live Pipeline）</div>
-                <span class="muted-note">切换下方任意开关实时联动</span>
-              </div>
+            <!-- Live Effective Pipeline Micro Strip (Read-Only) -->
+            <div class="glass-card pipeline-card pipeline-micro-strip">
+              <span class="pipeline-micro-label">生效管线</span>
               <div class="pipeline-track" id="livePipelineTrack"></div>
             </div>
 
             <!-- 2-Column Core Pair -->
             <div class="params-cols mb-4">
               <!-- Left Card: Thinking -->
-              <div class="glass-card">
+              <div class="glass-card" data-card="pm-think">
                 <div class="card-header">
                   <div class="card-title-group">
                     <span class="card-icon think">
@@ -731,7 +750,7 @@
               </div>
 
               <!-- Right Card: Prefill & Anti-Truncation -->
-              <div class="glass-card">
+              <div class="glass-card" data-card="pm-prefill">
                 <div class="card-header">
                   <div class="card-title-group">
                     <span class="card-icon">
@@ -857,7 +876,7 @@
             </div>
 
             <!-- Image Model Card -->
-            <div class="glass-card">
+            <div class="glass-card" data-card="pm-image">
               <div class="card-header">
                 <div class="card-title-group">
                   <span class="card-icon warn">
@@ -934,7 +953,7 @@
 
           <!-- Sub-tab B: Global Infrastructure -->
           <div id="paramsSubGlobal" class="is-hidden" role="tabpanel" aria-labelledby="subParamGlobalBtn">
-            <div class="glass-card scope-card flex-between">
+            <div class="glass-card scope-card flex-between" data-card="pg-scope">
               <div>
                 <h2 class="card-title">全局基础设施与容灾策略</h2>
                 <div class="card-sub">对所有模型与通道统一生效（区域钉定、退避重试、输入图片压缩、流式保活与弱网续传）</div>
@@ -948,7 +967,7 @@
             <div class="params-cols">
               <!-- Left Column -->
               <div class="params-col">
-                <div class="glass-card">
+                <div class="glass-card" data-card="pg-region">
                   <div class="card-header">
                     <div class="card-title-group">
                       <span class="card-icon">
@@ -1013,7 +1032,7 @@
                   </div>
                 </div>
 
-                <div class="glass-card">
+                <div class="glass-card" data-card="pg-retry">
                   <div class="card-header">
                     <div class="card-title-group">
                       <span class="card-icon warn">
@@ -1055,7 +1074,7 @@
                   </div>
                 </div>
 
-                <div class="glass-card">
+                <div class="glass-card" data-card="pg-img">
                   <div class="card-header">
                     <div class="card-title-group">
                       <span class="card-icon mint">
@@ -1090,7 +1109,7 @@
 
               <!-- Right Column -->
               <div class="params-col">
-                <div class="glass-card">
+                <div class="glass-card" data-card="pg-stream">
                   <div class="card-header">
                     <div class="card-title-group">
                       <span class="card-icon think">
@@ -1225,42 +1244,17 @@
               <p class="page-desc">持久化调用记录（最近 500 条重启不丢）与实时 SSE 控制台终端输出。</p>
             </div>
             <div class="segmented" role="tablist" aria-label="日志视图切换">
-              <button type="button" role="tab" aria-selected="true" aria-controls="logsSubRecords" class="seg-btn active" id="logsSubRecBtn" onclick="setLogsSub('records')">调用记录</button>
-              <button type="button" role="tab" aria-selected="false" aria-controls="logsSubTerminal" class="seg-btn" id="logsSubTermBtn" onclick="setLogsSub('terminal')">实时终端</button>
+              <button type="button" role="tab" aria-selected="true" aria-controls="logsSubTerminal" class="seg-btn active" id="logsSubTermBtn" onclick="setLogsSub('terminal')">实时终端</button>
+              <button type="button" role="tab" aria-selected="false" aria-controls="logsSubRecords" class="seg-btn" id="logsSubRecBtn" onclick="setLogsSub('records')">调用记录</button>
             </div>
           </div>
 
-          <!-- Sub-tab A: Persistent Call Records -->
-          <div class="glass-card" id="logsSubRecords" role="tabpanel" aria-labelledby="logsSubRecBtn">
-            <div class="log-toolbar">
-              <div class="segmented" role="group" aria-label="调用记录状态筛选">
-                <button type="button" class="seg-btn active" id="fltRecAll" data-recfilter="all" aria-pressed="true" onclick="setRecFilter('all')">全部 (0)</button>
-                <button type="button" class="seg-btn" id="fltRecOk" data-recfilter="ok" aria-pressed="false" onclick="setRecFilter('ok')">成功 (0)</button>
-                <button type="button" class="seg-btn" id="fltRecErr" data-recfilter="err" aria-pressed="false" onclick="setRecFilter('err')">失败 (0)</button>
-              </div>
-              <div class="flex-row">
-                <span class="pill num" id="recAvgTtft">平均首字 —</span>
-                <span class="pill num" id="recAvgTps">平均速度 —</span>
-                <span class="pill success num" id="recAvgCache">平均缓存 —</span>
-                <button type="button" class="btn btn-danger-soft btn-sm" onclick="clearCallRecords()">清空记录</button>
-              </div>
-            </div>
-
-            <div class="record-list" id="recordList"></div>
-          </div>
-
-          <!-- Sub-tab B: Live Terminal -->
-          <div class="glass-card is-hidden" id="logsSubTerminal" role="tabpanel" aria-labelledby="logsSubTermBtn">
-            <div class="log-toolbar">
-              <div class="flex-row flex-1">
-                <label class="sr-only" for="termSearch">按关键字过滤日志</label>
-                <input class="field-input log-search-input" id="termSearch" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" placeholder="按关键字过滤日志（点击任意单行可复制）…" oninput="renderTerminal()" />
-                <button type="button" class="btn btn-ghost btn-sm" id="termPauseBtn" aria-pressed="true" onclick="toggleTermPause()">自动置底：开</button>
-              </div>
-              <div class="flex-row">
-                <button type="button" class="btn btn-ghost btn-sm" onclick="copyAllLogs()">复制全部</button>
-                <button type="button" class="btn btn-danger-soft btn-sm" onclick="clearTerminal()">清空面板</button>
-              </div>
+          <!-- Sub-tab A: Live Terminal (Default First) -->
+          <div class="glass-card" id="logsSubTerminal" data-card="lg-terminal" role="tabpanel" aria-labelledby="logsSubTermBtn">
+            <div class="log-toolbar term-toolbar-clean">
+              <button type="button" class="btn btn-ghost btn-sm is-auto-on" id="termPauseBtn" aria-pressed="true" onclick="toggleTermPause()">自动置底：开</button>
+              <span class="muted-note term-copy-hint">轻点任意单行日志即可复制</span>
+              <button type="button" class="btn btn-danger-soft btn-sm" onclick="clearTerminal()">清空面板</button>
             </div>
             <!-- Real Live Telemetry Status Bar (Theme-Styled, Real SSE State + Line Counter) -->
             <div class="term-telemetry" aria-live="polite">
@@ -1272,6 +1266,25 @@
             </div>
             <div class="terminal-box" id="terminalBox"></div>
           </div>
+
+          <!-- Sub-tab B: Persistent Call Records -->
+          <div class="glass-card is-hidden" id="logsSubRecords" data-card="lg-records" role="tabpanel" aria-labelledby="logsSubRecBtn">
+            <div class="log-toolbar">
+              <div class="segmented" role="group" aria-label="调用记录状态筛选">
+                <button type="button" class="seg-btn active" id="fltRecAll" data-recfilter="all" aria-pressed="true" onclick="setRecFilter('all')">全部 (0)</button>
+                <button type="button" class="seg-btn" id="fltRecOk" data-recfilter="ok" aria-pressed="false" onclick="setRecFilter('ok')">成功 (0)</button>
+                <button type="button" class="seg-btn" id="fltRecErr" data-recfilter="err" aria-pressed="false" onclick="setRecFilter('err')">失败 (0)</button>
+              </div>
+              <div class="flex-row rec-metrics-bar">
+                <span class="pill num" id="recAvgTtft">平均首字 —</span>
+                <span class="pill num" id="recAvgTps">平均速度 —</span>
+                <span class="pill success num" id="recAvgCache">平均缓存 —</span>
+                <button type="button" class="btn btn-danger-soft btn-sm" onclick="clearCallRecords()">清空记录</button>
+              </div>
+            </div>
+
+            <div class="record-list" id="recordList"></div>
+          </div>
         </section>
 
       </div>
@@ -1282,19 +1295,19 @@
   <nav class="mobile-bottom-nav" aria-label="移动端主导航">
     <button type="button" class="mob-tab active" data-tab="overview" aria-current="page">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
-      <span>概览</span>
+      <span class="mob-tab-label-row">概览<span class="mob-tab-live-wave is-hidden" id="mobLiveWave" aria-hidden="true"><i></i><i></i><i></i></span></span>
     </button>
     <button type="button" class="mob-tab" data-tab="channel">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
-      <span>通道</span>
+      <span class="mob-tab-label-row">通道<span class="mob-tab-quiet-num" id="mobKeyCount"></span></span>
     </button>
     <button type="button" class="mob-tab" data-tab="params">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-      <span>参数</span>
+      <span class="mob-tab-label-row">参数</span>
     </button>
     <button type="button" class="mob-tab" data-tab="logs">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-      <span>日志</span>
+      <span class="mob-tab-label-row">日志</span>
     </button>
   </nav>
 

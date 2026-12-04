@@ -271,6 +271,23 @@ class CallTraceTracker:
     def is_live_aborted(self) -> bool:
         return live_tracker.is_aborted(self.req_id)
 
+    def register_cancel_callback(
+        self,
+        callback: Any,
+        loop: Any = None,
+    ) -> None:
+        live_tracker.register_cancel_callback(self.req_id, callback, loop)
+
+    def register_retry_callback(
+        self,
+        callback: Any,
+        loop: Any = None,
+    ) -> None:
+        live_tracker.register_retry_callback(self.req_id, callback, loop)
+
+    def get_live_retry_seq(self) -> int:
+        return live_tracker.get_retry_seq(self.req_id)
+
     def finish_live(
         self,
         *,
@@ -387,6 +404,17 @@ class CallTraceTracker:
             project_id=pid,
             phase="connecting",
             retries=self.retries,
+        )
+
+    def note_manual_retry(self, target: dict) -> None:
+        short = _short_cred_name(target)
+        self.retries += 1
+        self.failed_steps.append(f"{html.escape(short)} (控制台手动重发)")
+        live_tracker.update(
+            self.req_id,
+            phase="connecting",
+            retries=self.retries,
+            note=f"手动重发第 {self.retries} 次",
         )
 
     def note_attempt_failure(self, target: dict, err_code: int, wait_sec: Optional[float] = None) -> None:
