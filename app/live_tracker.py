@@ -37,6 +37,8 @@ class _LiveRequest:
         "note",
         "aborted",
         "cancel_callbacks",
+        "retry_seq",
+        "retry_callbacks",
     )
 
     def __init__(
@@ -67,6 +69,8 @@ class _LiveRequest:
         self.note = ""
         self.aborted = threading.Event()
         self.cancel_callbacks: List[Tuple[Optional[asyncio.AbstractEventLoop], Callable[[], Any]]] = []
+        self.retry_seq: int = 0
+        self.retry_callbacks: List[Tuple[Optional[asyncio.AbstractEventLoop], Callable[[], Any]]] = []
 
     def to_public_dict(self) -> Dict[str, Any]:
         now_m = time.monotonic()
@@ -105,6 +109,8 @@ class _LiveRequest:
             "retries": self.retries,
             "note": self.note,
             "aborted": self.aborted.is_set(),
+            "can_retry": (self.chars == 0 and not self.aborted.is_set()),
+            "manual_retries": self.retry_seq,
             "started_at": self.started_wall,
             "finished": False,
             "status": "running",
@@ -118,12 +124,14 @@ class LiveRequestTracker:
     """线程安全的在途请求实况注册表（支持结束后停留 30s，遇新请求立刻切换）。"""
 
     LINGER_SECONDS: float = 30.0
+    CANCEL_LINGER_SECONDS: float = 5.0
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._active: Dict[str, _LiveRequest] = {}
         self._last_finished: Optional[Dict[str, Any]] = None
         self._last_finished_mono: float = 0.0
+        self._last_finished_linger: float = self.LINGER_SECONDS
 
     def start(
         self,
@@ -243,6 +251,58 @@ class LiveRequestTracker:
             item = self._active.get(req_id)
             return bool(item and item.aborted.is_set())
 
+    def register_retry_callback(
+        self,
+        req_id: str,
+        callback: Callable[[], Any],
+        loop: Optional[asyncio.AbstractEventLoop] = None,
+    ) -> None:
+        if not req_id:
+            return
+        with self._lock:
+            item = self._active.get(req_id)
+            if item is None:
+                return
+            item.retry_callbacks.append((loop, callback))
+
+    def get_retry_seq(self, req_id: str) -> int:
+        if not req_id:
+            return 0
+        with self._lock:
+            item = self._active.get(req_id)
+            return int(item.retry_seq) if item is not None else 0
+
+    def retry(self, req_id: str) -> Tuple[bool, str]:
+        with self._lock:
+            item = self._active.get(req_id)
+            if item is None:
+                return False, "该请求已完成或不存在"
+            if item.aborted.is_set():
+                return False, "该请求正在中止，无法重发"
+            if item.chars > 0:
+                return False, "该请求已开始输出正文，无法无痕重发；如需停止请点中止"
+            item.retry_seq += 1
+            item.retries += 1
+            item.phase = "connecting"
+            item.connect_done_mono = None
+            item.think_start_mono = None
+            item.thought_chars = 0
+            item.note = f"手动重发第 {item.retry_seq} 次"
+            seq = item.retry_seq
+            model_name = item.model
+            callbacks = list(item.retry_callbacks)
+
+        for loop, cb in callbacks:
+            try:
+                if loop is not None and not loop.is_closed():
+                    loop.call_soon_threadsafe(cb)
+                else:
+                    cb()
+            except Exception:
+                pass
+        print(f"🔄 [手动重发] 控制台已触发手动重发 #{req_id}（模型={model_name}，第 {seq} 次），保持前端不断连并立即换钥重发。")
+        return True, "ok"
+
     def abort(self, req_id: str) -> bool:
         with self._lock:
             item = self._active.get(req_id)
@@ -252,6 +312,7 @@ class LiveRequestTracker:
             item.note = "已收到控制台手动中止信号"
             callbacks = list(item.cancel_callbacks)
             item.cancel_callbacks.clear()
+            item.retry_callbacks.clear()
 
         for loop, cb in callbacks:
             try:
@@ -303,6 +364,9 @@ class LiveRequestTracker:
                 snap["note"] = str(note)
             self._last_finished = snap
             self._last_finished_mono = time.monotonic()
+            self._last_finished_linger = (
+                self.CANCEL_LINGER_SECONDS if snap["status"] == "cancelled" else self.LINGER_SECONDS
+            )
 
     def clear_linger(self) -> None:
         with self._lock:
@@ -315,10 +379,11 @@ class LiveRequestTracker:
                 items = sorted(self._active.values(), key=lambda x: x.started_wall, reverse=True)
                 return [it.to_public_dict() for it in items]
             if self._last_finished is not None:
-                rem = self.LINGER_SECONDS - (time.monotonic() - self._last_finished_mono)
+                linger_s = self._last_finished_linger or self.LINGER_SECONDS
+                rem = linger_s - (time.monotonic() - self._last_finished_mono)
                 if rem > 0.0:
                     entry = dict(self._last_finished)
-                    entry["linger_remain"] = max(1, min(int(self.LINGER_SECONDS), math.ceil(rem)))
+                    entry["linger_remain"] = max(1, min(int(linger_s), math.ceil(rem)))
                     return [entry]
                 self._last_finished = None
                 self._last_finished_mono = 0.0

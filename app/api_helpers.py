@@ -1542,6 +1542,168 @@ async def execute_unified_completion(
         except Exception:
             return False
 
+    class _ConsoleAbortError(BaseException):
+        pass
+
+    class _ManualRetryError(BaseException):
+        pass
+
+    abort_evt = asyncio.Event()
+    retry_evt = asyncio.Event()
+    seen_retry_seq = tracker.get_live_retry_seq()
+
+    if tracker.is_live_aborted():
+        abort_evt.set()
+    else:
+        try:
+            _cur_loop = asyncio.get_running_loop()
+            tracker.register_cancel_callback(abort_evt.set, _cur_loop)
+            tracker.register_retry_callback(retry_evt.set, _cur_loop)
+        except RuntimeError:
+            pass
+
+    def _consume_manual_retry() -> bool:
+        nonlocal seen_retry_seq
+        cur_seq = tracker.get_live_retry_seq()
+        if retry_evt.is_set() or cur_seq > seen_retry_seq:
+            seen_retry_seq = max(seen_retry_seq, cur_seq)
+            retry_evt.clear()
+            return True
+        return False
+
+    def _mark_console_abort_buf() -> None:
+        if fastapi_request is not None and hasattr(fastapi_request, "mark_console_aborted"):
+            try:
+                fastapi_request.mark_console_aborted()
+            except Exception:
+                pass
+
+    async def _await_or_abort(coro, allow_retry: bool = True):
+        if abort_evt.is_set() or tracker.is_live_aborted():
+            abort_evt.set()
+            try:
+                coro.close()
+            except Exception:
+                pass
+            raise _ConsoleAbortError()
+        if allow_retry and _consume_manual_retry():
+            try:
+                coro.close()
+            except Exception:
+                pass
+            raise _ManualRetryError()
+        t_op = asyncio.create_task(coro)
+        t_ab = asyncio.create_task(abort_evt.wait())
+        t_rt = asyncio.create_task(retry_evt.wait()) if allow_retry else None
+        waiters = {t_op, t_ab} | ({t_rt} if t_rt is not None else set())
+        try:
+            done, _ = await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+            if t_ab in done and not t_op.done():
+                t_op.cancel()
+                try:
+                    await asyncio.wait_for(t_op, timeout=1.0)
+                except (asyncio.CancelledError, asyncio.TimeoutError, StopAsyncIteration, Exception):
+                    pass
+                raise _ConsoleAbortError()
+            if t_rt is not None and t_rt in done and not t_op.done():
+                t_op.cancel()
+                try:
+                    await asyncio.wait_for(t_op, timeout=1.0)
+                except (asyncio.CancelledError, asyncio.TimeoutError, StopAsyncIteration, Exception):
+                    pass
+                _consume_manual_retry()
+                raise _ManualRetryError()
+            return await t_op
+        finally:
+            for aux in (t_ab, t_rt):
+                if aux is not None and not aux.done():
+                    aux.cancel()
+                    try:
+                        await aux
+                    except (asyncio.CancelledError, Exception):
+                        pass
+            if not t_op.done():
+                t_op.cancel()
+                try:
+                    await asyncio.wait_for(t_op, timeout=0.5)
+                except (asyncio.CancelledError, asyncio.TimeoutError, StopAsyncIteration, Exception):
+                    pass
+
+    async def _wait_task_step(task: asyncio.Task, step_sec: float = 0.5, allow_retry: bool = True) -> str:
+        """等待 task 完成、超时或收到中止/手动重发信号；返回 'abort' | 'retry' | 'none'。"""
+        if abort_evt.is_set() or tracker.is_live_aborted():
+            return "abort"
+        if allow_retry and _consume_manual_retry():
+            return "retry"
+        t_ab = asyncio.create_task(abort_evt.wait())
+        t_rt = asyncio.create_task(retry_evt.wait()) if allow_retry else None
+        waiters = {task, t_ab} | ({t_rt} if t_rt is not None else set())
+        try:
+            done, _ = await asyncio.wait(waiters, timeout=step_sec, return_when=asyncio.FIRST_COMPLETED)
+            if (t_ab in done) or abort_evt.is_set() or tracker.is_live_aborted():
+                return "abort"
+            if t_rt is not None and ((t_rt in done) or _consume_manual_retry()):
+                _consume_manual_retry()
+                return "retry"
+            return "none"
+        finally:
+            for aux in (t_ab, t_rt):
+                if aux is not None and not aux.done():
+                    aux.cancel()
+                    try:
+                        await aux
+                    except (asyncio.CancelledError, Exception):
+                        pass
+
+    async def _sleep_or_abort(seconds: float, allow_retry: bool = True) -> str:
+        """等待退避时间；返回 'abort' | 'retry' | 'none'。"""
+        if abort_evt.is_set() or tracker.is_live_aborted():
+            return "abort"
+        if allow_retry and _consume_manual_retry():
+            return "retry"
+        if seconds <= 0:
+            return "none"
+        t_ab = asyncio.create_task(abort_evt.wait())
+        t_rt = asyncio.create_task(retry_evt.wait()) if allow_retry else None
+        waiters = {t_ab} | ({t_rt} if t_rt is not None else set())
+        try:
+            done, _ = await asyncio.wait(waiters, timeout=seconds, return_when=asyncio.FIRST_COMPLETED)
+            if (t_ab in done) or abort_evt.is_set() or tracker.is_live_aborted():
+                return "abort"
+            if t_rt is not None and ((t_rt in done) or _consume_manual_retry()):
+                _consume_manual_retry()
+                return "retry"
+            return "none"
+        finally:
+            for aux in (t_ab, t_rt):
+                if aux is not None and not aux.done():
+                    aux.cancel()
+                    try:
+                        await aux
+                    except (asyncio.CancelledError, Exception):
+                        pass
+
+    class _AbortAwareRequest:
+        def __init__(self, inner: Any):
+            self._inner = inner
+
+        async def is_disconnected(self) -> bool:
+            if abort_evt.is_set() or tracker.is_live_aborted():
+                return True
+            if self._inner is None:
+                return False
+            try:
+                return await self._inner.is_disconnected()
+            except Exception:
+                return False
+
+        def __getattr__(self, item: str) -> Any:
+            if self._inner is None:
+                raise AttributeError(item)
+            return getattr(self._inner, item)
+
+    cookie_req = _AbortAwareRequest(fastapi_request)
+
     max_retries, backoff_sec = get_retry_settings()
     if disable_retries:
         max_retries = 0
@@ -1635,10 +1797,19 @@ async def execute_unified_completion(
                 if not (fake_stream_on or is_image_request):
                     yield ": keep-alive\n\n"
 
-                for attempt in range(max_retries + 1):
+                attempt = 0
+                manual_retries = 0
+                max_manual_retries = 20
+                while attempt <= max_retries:
+                    _consume_manual_retry()
                     if await _client_gone():
-                        print(f"ℹ️ [客户端断开] 流式请求前检测到客户端已断开，停止调用模型 {request_obj.model}。")
-                        tracker.finalize_cancelled(partial_output=any_output_yielded)
+                        is_console_ab = abort_evt.is_set() or tracker.is_live_aborted()
+                        print(f"ℹ️ [{'实况中止' if is_console_ab else '客户端断开'}] 流式请求前检测到中止信号，停止调用模型 {request_obj.model}。")
+                        if is_console_ab:
+                            _mark_console_abort_buf()
+                        tracker.finalize_cancelled(partial_output=any_output_yielded, by_console=is_console_ab)
+                        if is_console_ab:
+                            yield "data: [DONE]\n\n"
                         return
 
                     target = _pick_next_target()
@@ -1701,12 +1872,23 @@ async def execute_unified_completion(
                                     )
                                     elapsed_hb = 0.0
                                     while not api_call_task.done():
-                                        await asyncio.sleep(0.5)
-                                        elapsed_hb += 0.5
-                                        if await _client_gone():
-                                            print("ℹ️ [客户端断开] 假流式等待期间客户端已断开，正在取消上游任务。")
+                                        step_sig = await _wait_task_step(api_call_task, 0.5, allow_retry=True)
+                                        if step_sig == "retry":
                                             await _cancel_task()
-                                            tracker.finalize_cancelled(partial_output=False, by_console=tracker.is_live_aborted())
+                                            raise _ManualRetryError()
+                                        aborted_now = (step_sig == "abort")
+                                        if api_call_task.done() and not aborted_now:
+                                            break
+                                        elapsed_hb += 0.5
+                                        if aborted_now or await _client_gone():
+                                            is_console_ab = aborted_now or tracker.is_live_aborted()
+                                            print(f"🛑 [{'实况中止' if is_console_ab else '客户端断开'}] 假流式等待期间收到中止信号，正在取消上游任务。")
+                                            await _cancel_task()
+                                            if is_console_ab:
+                                                _mark_console_abort_buf()
+                                            tracker.finalize_cancelled(partial_output=False, by_console=is_console_ab)
+                                            if is_console_ab:
+                                                yield "data: [DONE]\n\n"
                                             return
                                         if not api_call_task.done() and elapsed_hb >= outer_keep_alive_interval:
                                             elapsed_hb = 0.0
@@ -1814,6 +1996,17 @@ async def execute_unified_completion(
                                 print(f"✅ [Express] {request_obj.model} | 假流式传输完成")
                                 return
 
+                            except _ManualRetryError:
+                                await _cancel_task()
+                                manual_retries += 1
+                                stats.add_retry()
+                                tracker.note_manual_retry(target)
+                                print(f"🔄 [手动重发] 假流式已取消当前卡顿任务，保持前端不断连并立即换钥重发（第 {manual_retries} 次）。")
+                                yield _make_keepalive_chunk()
+                                if manual_retries <= max_manual_retries:
+                                    continue
+                                attempt_failed = True
+                                err_code, err_formatted = 499, "手动重发次数已达上限。"
                             except asyncio.CancelledError:
                                 await _cancel_task()
                                 tracker.finalize_cancelled(partial_output=any_output_yielded)
@@ -1846,10 +2039,12 @@ async def execute_unified_completion(
                                         stream_attempt_t0 = time.monotonic()
                                         first_tok_mono: Optional[float] = None
                                         saw_thought_stream = False
-                                        stream_gen_obj = await current_client.aio.models.generate_content_stream(
-                                            model=model_to_call,
-                                            contents=actual_prompt,
-                                            config=active_stream_cfg,
+                                        stream_gen_obj = await _await_or_abort(
+                                            current_client.aio.models.generate_content_stream(
+                                                model=model_to_call,
+                                                contents=actual_prompt,
+                                                config=active_stream_cfg,
+                                            )
                                         )
                                         tool_indexer = ToolCallIndexer(
                                             synthetic_tool_name=synth_tool_name,
@@ -1865,11 +2060,17 @@ async def execute_unified_completion(
                                         last_stream_chunk_obj = None
                                         raw_p_max, raw_th_max, raw_out_max, raw_tool_p_max, raw_tot_max, raw_cached_max = 0, 0, 0, 0, 0, 0
 
-                                        async for chunk_item_call in stream_gen_obj:
-                                            if tracker.is_live_aborted():
-                                                print(f"🛑 [实况中止] 正在断开模型 {model_to_call} 的真流式连接。")
-                                                tracker.finalize_cancelled(partial_output=any_output_yielded, by_console=True)
-                                                return
+                                        stream_iter = stream_gen_obj.__aiter__()
+                                        while True:
+                                            try:
+                                                chunk_item_call = await _await_or_abort(
+                                                    stream_iter.__anext__(),
+                                                    allow_retry=(not has_yielded_visible_body),
+                                                )
+                                            except StopAsyncIteration:
+                                                break
+                                            if abort_evt.is_set() or tracker.is_live_aborted():
+                                                raise _ConsoleAbortError()
                                             received_any_stream_chunk = True
                                             last_stream_chunk_obj = chunk_item_call
                                             for _cand_fr_chk in (getattr(chunk_item_call, "candidates", None) or []):
@@ -2274,12 +2475,28 @@ async def execute_unified_completion(
                                     finally:
                                         if stream_gen_obj is not None and hasattr(stream_gen_obj, "aclose"):
                                             try:
-                                                await stream_gen_obj.aclose()
+                                                await asyncio.wait_for(stream_gen_obj.aclose(), timeout=1.0)
                                             except Exception:
                                                 pass
+                            except _ManualRetryError:
+                                manual_retries += 1
+                                stats.add_retry()
+                                tracker.note_manual_retry(target)
+                                print(f"🔄 [手动重发] 已关闭 Express 卡顿连接（模型={model_to_call}），保持前端不断连并立即换钥重发（第 {manual_retries} 次）。")
+                                yield _make_keepalive_chunk()
+                                if manual_retries <= max_manual_retries:
+                                    continue
+                                attempt_failed = True
+                                err_code, err_formatted = 499, "手动重发次数已达上限。"
+                            except _ConsoleAbortError:
+                                print(f"🛑 [实况中止] 控制台已立即断开模型 {model_to_call} 的真流式连接。")
+                                _mark_console_abort_buf()
+                                tracker.finalize_cancelled(partial_output=any_output_yielded, by_console=True)
+                                yield "data: [DONE]\n\n"
+                                return
                             except asyncio.CancelledError:
                                 print(f"ℹ️ [客户端断开] 真流式响应期间客户端已断开，模型 {model_to_call} 的请求已安全终止。")
-                                tracker.finalize_cancelled(partial_output=any_output_yielded)
+                                tracker.finalize_cancelled(partial_output=any_output_yielded, by_console=tracker.is_live_aborted())
                                 raise
                             except Exception as e_stream_call:
                                 err_code, err_formatted = extract_upstream_error(e_stream_call)
@@ -2328,16 +2545,24 @@ async def execute_unified_completion(
                         cookie_iter = None
                         cookie_tel: Dict[str, Any] = {}
                         try:
-                            cookie_resp = await cookie_upstream.execute_once(
-                                request_obj, fastapi_request, telemetry=cookie_tel
+                            cookie_resp = await _await_or_abort(
+                                cookie_upstream.execute_once(
+                                    request_obj, cookie_req, telemetry=cookie_tel
+                                )
                             )
                             tracker.sync_from_cookie_telemetry(cookie_tel)
                             cookie_iter = cookie_resp.body_iterator
-                            async for chunk_item in cookie_iter:
-                                if tracker.is_live_aborted():
-                                    print(f"🛑 [实况中止] 正在断开 Cookie 通道模型 {request_obj.model} 的流式连接。")
-                                    tracker.finalize_cancelled(partial_output=any_output_yielded, by_console=True)
-                                    return
+                            cookie_aiter = cookie_iter.__aiter__()
+                            while True:
+                                try:
+                                    chunk_item = await _await_or_abort(
+                                        cookie_aiter.__anext__(),
+                                        allow_retry=(not has_yielded_output),
+                                    )
+                                except StopAsyncIteration:
+                                    break
+                                if abort_evt.is_set() or tracker.is_live_aborted():
+                                    raise _ConsoleAbortError()
                                 chunk_str = chunk_item.decode("utf-8", errors="replace") if isinstance(chunk_item, bytes) else str(chunk_item)
                                 if chunk_str.strip().startswith("data:") and '"chatcmpl-keepalive"' not in chunk_str:
                                     has_yielded_output = True
@@ -2369,9 +2594,26 @@ async def execute_unified_completion(
                                     out_chars=int(cookie_tel.get("out_chars") or 0),
                                 )
                             return
+                        except _ManualRetryError:
+                            manual_retries += 1
+                            stats.add_retry()
+                            tracker.note_manual_retry(target)
+                            print(f"🔄 [手动重发] 已关闭 Cookie 卡顿连接（模型={request_obj.model}），保持前端不断连并立即重发（第 {manual_retries} 次）。")
+                            yield _make_keepalive_chunk()
+                            if manual_retries <= max_manual_retries:
+                                continue
+                            attempt_failed = True
+                            err_code, err_formatted = 499, "手动重发次数已达上限。"
+                        except _ConsoleAbortError:
+                            print(f"🛑 [实况中止] 控制台已立即断开 Cookie 通道模型 {request_obj.model} 的流式连接。")
+                            tracker.sync_from_cookie_telemetry(cookie_tel)
+                            _mark_console_abort_buf()
+                            tracker.finalize_cancelled(partial_output=any_output_yielded, by_console=True)
+                            yield "data: [DONE]\n\n"
+                            return
                         except asyncio.CancelledError:
                             tracker.sync_from_cookie_telemetry(cookie_tel)
-                            tracker.finalize_cancelled(partial_output=any_output_yielded)
+                            tracker.finalize_cancelled(partial_output=any_output_yielded, by_console=tracker.is_live_aborted())
                             raise
                         except Exception as e_cookie:
                             tracker.sync_from_cookie_telemetry(cookie_tel)
@@ -2391,7 +2633,7 @@ async def execute_unified_completion(
                         finally:
                             if cookie_iter is not None and hasattr(cookie_iter, "aclose"):
                                 try:
-                                    await cookie_iter.aclose()
+                                    await asyncio.wait_for(cookie_iter.aclose(), timeout=1.0)
                                 except Exception:
                                     pass
 
@@ -2427,18 +2669,33 @@ async def execute_unified_completion(
                             waited = 0.0
                             hb_acc = 0.0
                             hb_step_target = outer_keep_alive_interval if (fake_stream_on or is_image_request) else 3.0
+                            manual_skip_wait = False
                             while waited < wait_target:
                                 step = min(0.5, wait_target - waited)
-                                await asyncio.sleep(step)
+                                sleep_sig = await _sleep_or_abort(step, allow_retry=True)
+                                if sleep_sig == "retry":
+                                    manual_skip_wait = True
+                                    manual_retries += 1
+                                    print(f"🔄 [手动重发] 已跳过剩余退避等待，立即换钥重新发起模型 {request_obj.model}。")
+                                    yield _make_keepalive_chunk()
+                                    break
+                                aborted_now = (sleep_sig == "abort")
                                 waited += step
                                 hb_acc += step
-                                if await _client_gone():
-                                    print(f"ℹ️ [客户端断开] 退避等待期间客户端已断开，停止重试模型 {request_obj.model}。")
-                                    tracker.finalize_cancelled(partial_output=False)
+                                if aborted_now or await _client_gone():
+                                    is_console_ab = aborted_now or tracker.is_live_aborted()
+                                    print(f"🛑 [{'实况中止' if is_console_ab else '客户端断开'}] 退避等待期间收到中止信号，停止重试模型 {request_obj.model}。")
+                                    if is_console_ab:
+                                        _mark_console_abort_buf()
+                                    tracker.finalize_cancelled(partial_output=False, by_console=is_console_ab)
+                                    if is_console_ab:
+                                        yield "data: [DONE]\n\n"
                                     return
                                 if hb_acc >= hb_step_target:
                                     hb_acc = 0.0
                                     yield _make_keepalive_chunk()
+                            if not manual_skip_wait:
+                                attempt += 1
                             continue
 
                         tracker.note_attempt_failure(target, err_code)
@@ -2464,7 +2721,11 @@ async def execute_unified_completion(
     ns_thinking_cutoff_rewritten = False
 
     try:
-        for attempt in range(max_retries + 1):
+        attempt = 0
+        manual_retries = 0
+        max_manual_retries = 20
+        while attempt <= max_retries:
+            _consume_manual_retry()
             if await _client_gone():
                 print(f"ℹ️ [客户端断开] 非流式请求前检测到客户端已断开，停止调用模型 {request_obj.model}。")
                 tracker.finalize_cancelled(partial_output=False, by_console=tracker.is_live_aborted())
@@ -2516,18 +2777,29 @@ async def execute_unified_completion(
                         )
                         try:
                             while not call_task.done():
-                                await asyncio.sleep(0.5)
-                                if await _client_gone():
-                                    print(f"ℹ️ [客户端断开] 非流式等待期间客户端已断开，取消调用模型 {model_to_call}。")
+                                step_sig = await _wait_task_step(call_task, 0.5, allow_retry=True)
+                                if step_sig == "retry":
                                     call_task.cancel()
                                     try:
-                                        await call_task
-                                    except (asyncio.CancelledError, Exception):
+                                        await asyncio.wait_for(call_task, timeout=1.0)
+                                    except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
                                         pass
-                                    tracker.finalize_cancelled(partial_output=False, by_console=tracker.is_live_aborted())
+                                    raise _ManualRetryError()
+                                aborted_now = (step_sig == "abort")
+                                if call_task.done() and not aborted_now:
+                                    break
+                                if aborted_now or await _client_gone():
+                                    is_console_ab = aborted_now or tracker.is_live_aborted()
+                                    print(f"🛑 [{'实况中止' if is_console_ab else '客户端断开'}] 非流式等待期间收到中止信号，取消调用模型 {model_to_call}。")
+                                    call_task.cancel()
+                                    try:
+                                        await asyncio.wait_for(call_task, timeout=1.0)
+                                    except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                                        pass
+                                    tracker.finalize_cancelled(partial_output=False, by_console=is_console_ab)
                                     return JSONResponse(
                                         status_code=499,
-                                        content=create_openai_error_response(499, "客户端已断开连接，请求已取消。", "client_closed_request"),
+                                        content=create_openai_error_response(499, "控制台手动中止，请求已取消。" if is_console_ab else "客户端已断开连接，请求已取消。", "client_closed_request"),
                                     )
                             response_obj_call = await call_task
                             sampler.add(extract_gemini_chunk_debug_dict(response_obj_call))
@@ -2626,6 +2898,14 @@ async def execute_unified_completion(
                     print(f"✅ [Express] {request_obj.model} | 非流式响应完成")
                     return JSONResponse(content=openai_response_content)
 
+                except _ManualRetryError:
+                    manual_retries += 1
+                    stats.add_retry()
+                    tracker.note_manual_retry(target)
+                    print(f"🔄 [手动重发] 已取消 Express 非流式卡顿任务，保持前端不断连并立即换钥重发（第 {manual_retries} 次）。")
+                    if manual_retries <= max_manual_retries:
+                        continue
+                    err_code, err_formatted = 499, "手动重发次数已达上限。"
                 except asyncio.CancelledError:
                     tracker.finalize_cancelled(partial_output=False)
                     raise
@@ -2640,12 +2920,14 @@ async def execute_unified_completion(
                 print(f"🚀 [上游请求] 正在使用 [{target['label']}] 调用模型 {request_obj.model}。")
                 cookie_ns_tel: Dict[str, Any] = {}
                 try:
-                    cookie_ns_resp = await cookie_upstream.execute_once(
-                        request_obj, fastapi_request, telemetry=cookie_ns_tel
+                    cookie_ns_resp = await _await_or_abort(
+                        cookie_upstream.execute_once(
+                            request_obj, cookie_req, telemetry=cookie_ns_tel
+                        )
                     )
                     tracker.sync_from_cookie_telemetry(cookie_ns_tel)
                     if getattr(cookie_ns_resp, "status_code", 200) == 499 or cookie_ns_tel.get("cancelled"):
-                        tracker.finalize_cancelled(partial_output=False)
+                        tracker.finalize_cancelled(partial_output=False, by_console=tracker.is_live_aborted())
                     else:
                         tracker.finalize_success(
                             target,
@@ -2663,9 +2945,25 @@ async def execute_unified_completion(
                             out_chars=int(cookie_ns_tel.get("out_chars") or 0),
                         )
                     return cookie_ns_resp
+                except _ManualRetryError:
+                    manual_retries += 1
+                    stats.add_retry()
+                    tracker.note_manual_retry(target)
+                    print(f"🔄 [手动重发] 已取消 Cookie 非流式卡顿任务，保持前端不断连并立即重发（第 {manual_retries} 次）。")
+                    if manual_retries <= max_manual_retries:
+                        continue
+                    err_code, err_formatted = 499, "手动重发次数已达上限。"
+                except _ConsoleAbortError:
+                    print(f"🛑 [实况中止] 控制台已立即断开 Cookie 非流式请求 {request_obj.model}。")
+                    tracker.sync_from_cookie_telemetry(cookie_ns_tel)
+                    tracker.finalize_cancelled(partial_output=False, by_console=True)
+                    return JSONResponse(
+                        status_code=499,
+                        content=create_openai_error_response(499, "控制台手动中止，请求已取消。", "client_closed_request"),
+                    )
                 except asyncio.CancelledError:
                     tracker.sync_from_cookie_telemetry(cookie_ns_tel)
-                    tracker.finalize_cancelled(partial_output=False)
+                    tracker.finalize_cancelled(partial_output=False, by_console=tracker.is_live_aborted())
                     raise
                 except Exception as e_cookie:
                     tracker.sync_from_cookie_telemetry(cookie_ns_tel)
@@ -2709,17 +3007,27 @@ async def execute_unified_completion(
                     f"原因: {err_formatted[:1500]}"
                 )
                 waited = 0.0
+                manual_skip_wait = False
                 while waited < wait_target:
                     step = min(0.5, wait_target - waited)
-                    await asyncio.sleep(step)
+                    sleep_sig = await _sleep_or_abort(step, allow_retry=True)
+                    if sleep_sig == "retry":
+                        manual_skip_wait = True
+                        manual_retries += 1
+                        print(f"🔄 [手动重发] 非流式已跳过剩余退避等待，立即换钥重新发起模型 {request_obj.model}。")
+                        break
+                    aborted_now = (sleep_sig == "abort")
                     waited += step
-                    if await _client_gone():
-                        print(f"ℹ️ [客户端断开] 非流式退避期间客户端已断开，停止重试模型 {request_obj.model}。")
-                        tracker.finalize_cancelled(partial_output=False, by_console=tracker.is_live_aborted())
+                    if aborted_now or await _client_gone():
+                        is_console_ab = aborted_now or tracker.is_live_aborted()
+                        print(f"🛑 [{'实况中止' if is_console_ab else '客户端断开'}] 非流式退避期间收到中止信号，停止重试模型 {request_obj.model}。")
+                        tracker.finalize_cancelled(partial_output=False, by_console=is_console_ab)
                         return JSONResponse(
                             status_code=499,
-                            content=create_openai_error_response(499, "客户端已断开连接，请求已取消。", "client_closed_request"),
+                            content=create_openai_error_response(499, "控制台手动中止，请求已取消。" if is_console_ab else "客户端已断开连接，请求已取消。", "client_closed_request"),
                         )
+                if not manual_skip_wait:
+                    attempt += 1
                 continue
 
             tracker.note_attempt_failure(target, err_code)

@@ -253,6 +253,21 @@ async def abort_live_request_api(req_id: str, _auth: bool = Depends(require_auth
     return JSONResponse(content={"ok": True, "req_id": req_id})
 
 
+@router.post("/api/live/{req_id}/retry")
+async def retry_live_request_api(req_id: str, _auth: bool = Depends(require_auth)):
+    ok, err = live_tracker.retry(req_id)
+    if not ok:
+        code = 409 if ("正文" in err or "中止" in err) else 404
+        return JSONResponse(status_code=code, content={"ok": False, "error": err})
+    return JSONResponse(content={"ok": True, "req_id": req_id})
+
+
+@router.post("/api/live/dismiss")
+async def dismiss_live_linger_api(_auth: bool = Depends(require_auth)):
+    live_tracker.clear_linger()
+    return JSONResponse(content={"ok": True})
+
+
 # ============================================================
 # 通道与运行时设置
 # ============================================================

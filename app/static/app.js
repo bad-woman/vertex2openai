@@ -18,7 +18,14 @@
   let currentTab = "overview";
   let channelSubMode = "config";
   let paramsSubMode = "model";
-  let logsSubMode = "records";
+  let logsSubMode = "terminal";
+
+  function getCurrentSceneKey() {
+    if (currentTab === "channel") return channelSubMode === "test" ? "channel-test" : "channel-config";
+    if (currentTab === "params") return paramsSubMode === "global" ? "params-global" : "params-model";
+    if (currentTab === "logs") return logsSubMode === "records" ? "logs-records" : "logs-terminal";
+    return "overview";
+  }
 
   const COMMON_ARS = [
     "1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4",
@@ -218,12 +225,12 @@
       sBtn.setAttribute("aria-pressed", fxPaused ? "true" : "false");
       sBtn.innerHTML = `${fxPaused ? playIcon : pauseIcon}<span id="sideFxText">氛围动效：${fxPaused ? "静" : "开"}</span>`;
     }
-    const mBtn = $("mobFxBtn");
-    if (mBtn) {
-      mBtn.classList.toggle("sfx-on", fxPaused);
-      mBtn.setAttribute("aria-pressed", fxPaused ? "true" : "false");
-      mBtn.title = `氛围动效：${fxPaused ? "静" : "开"}`;
-      mBtn.innerHTML = fxPaused ? playIcon : pauseIcon;
+    const mSheetBtn = $("mobSheetFxBtn");
+    if (mSheetBtn) {
+      const fxOn = !fxPaused;
+      mSheetBtn.classList.toggle("is-on", fxOn);
+      mSheetBtn.setAttribute("aria-pressed", fxPaused ? "true" : "false");
+      mSheetBtn.innerHTML = `${fxPaused ? playIcon : pauseIcon}<span id="mobSheetFxText">氛围动效：${fxPaused ? "静" : "开"}</span>`;
     }
   }
 
@@ -240,21 +247,55 @@
     });
     const active = T.getThemeMeta(currentTheme);
     if ($("mobThemeName") && active) $("mobThemeName").textContent = active.name;
+    if ($("mobThemeShort") && active) $("mobThemeShort").textContent = active.short || active.name.slice(0, 2);
+    if ($("mobThemeOrb") && active) $("mobThemeOrb").className = `theme-swatch ${active.swatch} mob-theme-orb`;
     if ($("sideThemeDesc") && active) $("sideThemeDesc").textContent = active.desc;
-    T.renderThemeFx(currentTheme, { tab: currentTab });
+    T.renderThemeFx(currentTheme, { tab: getCurrentSceneKey() });
     updateTerminalTelemetry();
   }
 
-  const SUPPORTS_POPOVER = typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "popover");
+  let mobSheetOpen = false;
+  window.openMobileThemeSheet = function () {
+    const sheet = $("mobileThemeSheet");
+    const scrim = $("mobSheetScrim");
+    const btn = $("mobThemeBtn");
+    if (!sheet) return;
+    mobSheetOpen = true;
+    sheet.classList.add("open");
+    sheet.setAttribute("aria-hidden", "false");
+    if (scrim) scrim.classList.add("open");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    document.body.classList.add("mob-sheet-open");
+  };
+
+  window.closeMobileThemeSheet = function () {
+    const sheet = $("mobileThemeSheet");
+    const scrim = $("mobSheetScrim");
+    const btn = $("mobThemeBtn");
+    if (!sheet) return;
+    mobSheetOpen = false;
+    sheet.classList.remove("open");
+    sheet.setAttribute("aria-hidden", "true");
+    if (scrim) scrim.classList.remove("open");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("mob-sheet-open");
+  };
+
+  window.toggleMobileThemeSheet = function () {
+    if (mobSheetOpen) window.closeMobileThemeSheet();
+    else window.openMobileThemeSheet();
+  };
 
   function closeMobileThemePopover() {
-    const pop = $("mobileThemePopover");
-    if (!pop) return;
-    if (SUPPORTS_POPOVER && typeof pop.hidePopover === "function") {
-      try { if (pop.matches(":popover-open")) pop.hidePopover(); } catch (e) {}
-    }
-    pop.classList.remove("open");
+    window.closeMobileThemeSheet();
   }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && mobSheetOpen) {
+      window.closeMobileThemeSheet();
+      if ($("mobThemeBtn")) $("mobThemeBtn").focus();
+    }
+  });
 
   /* ── Studio-Grade Zero-Asset Web Audio Foley & Acoustic SFX (Default OFF) ── */
   let sfxEnabled = false;
@@ -297,12 +338,11 @@
       sBtn.setAttribute("aria-pressed", sfxEnabled ? "true" : "false");
       sBtn.innerHTML = `${sfxEnabled ? onIcon : offIcon}<span id="sideSfxText">触控音效：${sfxEnabled ? "开" : "关"}</span>`;
     }
-    const mBtn = $("mobSfxBtn");
-    if (mBtn) {
-      mBtn.classList.toggle("sfx-on", sfxEnabled);
-      mBtn.setAttribute("aria-pressed", sfxEnabled ? "true" : "false");
-      mBtn.title = `触控音效：${sfxEnabled ? "开" : "关"}`;
-      mBtn.innerHTML = sfxEnabled ? onIcon : offIcon;
+    const mSheetSfx = $("mobSheetSfxBtn");
+    if (mSheetSfx) {
+      mSheetSfx.classList.toggle("is-on", sfxEnabled);
+      mSheetSfx.setAttribute("aria-pressed", sfxEnabled ? "true" : "false");
+      mSheetSfx.innerHTML = `${sfxEnabled ? onIcon : offIcon}<span id="mobSheetSfxText">触控音效：${sfxEnabled ? "开" : "关"}</span>`;
     }
   }
 
@@ -552,22 +592,6 @@
     });
   };
 
-  if (!SUPPORTS_POPOVER) {
-    if ($("mobThemeBtn")) {
-      $("mobThemeBtn").addEventListener("click", (e) => {
-        e.stopPropagation();
-        $("mobileThemePopover").classList.toggle("open");
-      });
-    }
-    document.addEventListener("click", (e) => {
-      const pop = $("mobileThemePopover");
-      const btn = $("mobThemeBtn");
-      if (pop && pop.classList.contains("open") && !pop.contains(e.target) && (!btn || !btn.contains(e.target))) {
-        pop.classList.remove("open");
-      }
-    });
-  }
-
   /* =====================================================================
      2. OVERVIEW & LIVE STREAM X-RAY PULSE (6 DISTINCT DATA VIZ STYLES)
      ===================================================================== */
@@ -615,7 +639,7 @@
       lastStatsPayload = d;
       const uptimeH = (Number(d.uptime || 0) / 3600).toFixed(1);
       if ($("sideUptimeText")) $("sideUptimeText").textContent = `已运行 ${uptimeH} h`;
-      if ($("mobUptimeText")) $("mobUptimeText").textContent = `已运行 ${uptimeH} h`;
+      if ($("mobUptimeText")) $("mobUptimeText").textContent = `服务已运行 ${uptimeH} h · ${activeMode === "web_proxy" ? "Cookie" : "Express"} 主用`;
 
       const sig = JSON.stringify([
         currentRange, d.total, d.success, d.retries, d.error,
@@ -648,7 +672,7 @@
     const uptimeH = (Number(d.uptime || 0) / 3600).toFixed(1);
 
     if ($("sideUptimeText")) $("sideUptimeText").textContent = `已运行 ${uptimeH} h`;
-    if ($("mobUptimeText")) $("mobUptimeText").textContent = `已运行 ${uptimeH} h`;
+    if ($("mobUptimeText")) $("mobUptimeText").textContent = `服务已运行 ${uptimeH} h · ${activeMode === "web_proxy" ? "Cookie" : "Express"} 主用`;
 
     const doneTotal = ok + err;
     const okRateNum = doneTotal > 0 ? (ok / doneTotal) * 100 : null;
@@ -666,6 +690,10 @@
     $("kpiOkSub").textContent = okRateNum != null ? `成功率 ${okRateStr}%` : "待命";
     $("kpiRetry").textContent = fmtNum(retry);
     $("kpiErr").textContent = fmtNum(err);
+    const retryCard = $("kpiRetry") ? $("kpiRetry").closest(".kpi-card") : null;
+    const errCard = $("kpiErr") ? $("kpiErr").closest(".kpi-card") : null;
+    if (retryCard) retryCard.classList.toggle("is-zero-quiet", retry === 0);
+    if (errCard) errCard.classList.toggle("is-zero-quiet", err === 0);
 
     /* Health Donut SVG — 6 Distinct Instrument Treatments */
     const cx = 64, cy = 64, r = 50, circ = 2 * Math.PI * r;
@@ -989,7 +1017,7 @@
     const box = $("modelStatsList");
     const expandWrap = $("modelExpandWrap");
     if (!list.length) {
-      box.innerHTML = `<div class="empty-state">
+      box.innerHTML = `<div class="empty-state" data-empty="models">
         <p>当前时间范围内暂无模型调用记录。发一次连通实测或接入客户端后，此处将自动展示各模型调用量、缓存占比与响应速度。</p>
         <button type="button" class="btn btn-ghost btn-sm" onclick="jumpToModelTest()">前往连通实测</button>
       </div>`;
@@ -1092,6 +1120,9 @@
   function renderLivePulse(active) {
     const wrap = $("pulseWrapper");
     const stack = $("pulseStack");
+    const liveWave = $("mobLiveWave");
+    const hasRunning = Array.isArray(active) && active.some((it) => !it.finished);
+    if (liveWave) liveWave.classList.toggle("is-hidden", !hasRunning);
     if (!wrap || !stack) return;
     if (!active.length) {
       wrap.classList.remove("open");
@@ -1152,27 +1183,41 @@
         else { headTitle = "请求已完成"; statusBadge = `<span class="pill success" translate="no">${escHtml(it.finish_reason || "STOP")}</span>`; }
       }
 
+      const canRetry = !isFin && !it.aborted && (it.can_retry !== undefined ? Boolean(it.can_retry) : Number(it.chars || 0) === 0);
+      const retryTip = canRetry
+        ? "保持前端不断连，立即取消当前卡顿上游并换钥重新发起"
+        : "已开始输出正文，无法无痕重发；如需停止请点中止";
+
       const rightCtrl = isFin
         ? `<span class="num secondary-note">总耗时 ${Number(it.elapsed_sec || 0).toFixed(1)}s</span>
-           <span class="pill num" title="30 秒内若有新请求会立即切换，无新请求将自动收起">${Number(it.linger_remain || 30)}s 后收起</span>`
-        : `<span class="num secondary-note">已耗时 ${Number(it.elapsed_sec || 0).toFixed(1)}s</span>
-           <button type="button" class="btn btn-danger-soft btn-sm" ${it.aborted ? "disabled" : ""} onclick="abortLiveReq('${escHtml(it.req_id)}')">
-             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-             ${it.aborted ? "中止中…" : "中止请求"}
-           </button>`;
+           <span class="pill num" title="无新请求将自动收起">${Number(it.linger_remain || 5)}s 后收起</span>
+           <button type="button" class="btn-icon pulse-dismiss-btn" onclick="dismissLivePulse()" aria-label="收起脉冲卡片" title="立即收起">
+             <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+           </button>`
+        : `<span class="num secondary-note pulse-elapsed">已耗时 ${Number(it.elapsed_sec || 0).toFixed(1)}s</span>
+           <span class="pulse-btn-group">
+             <button type="button" class="btn btn-ghost btn-sm pulse-retry-btn" ${canRetry ? "" : "disabled"} onclick="retryLiveReq('${escHtml(it.req_id)}', this)" title="${retryTip}">
+               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+               重发
+             </button>
+             <button type="button" class="btn btn-danger-soft btn-sm pulse-abort-btn" ${it.aborted ? "disabled" : ""} onclick="abortLiveReq('${escHtml(it.req_id)}', this)">
+               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+               ${it.aborted ? "中止中…" : "中止"}
+             </button>
+           </span>`;
 
       return `
         <div class="${cardCls}">
           <div class="pulse-top">
             <div class="pulse-id">
               <span class="live-dot" aria-hidden="true"></span>
-              <span>${headTitle}</span>
+              <span class="pulse-head-title">${headTitle}</span>
               <span class="pill primary mono" translate="no">${escHtml(it.model)}</span>
-              <span class="pill">${escHtml(credText)}</span>
+              <span class="pill pulse-cred-pill">${escHtml(credText)}</span>
               ${statusBadge}
               ${it.retries > 0 ? `<span class="pill warning">重试 ×${it.retries}</span>` : ""}
             </div>
-            <div class="flex-row">${rightCtrl}</div>
+            <div class="flex-row pulse-ctrl-row">${rightCtrl}</div>
           </div>
           <div class="pulse-steps">
             <div class="pulse-step ${s0Cls}">
@@ -1198,15 +1243,52 @@
     wrap.classList.add("open");
   }
 
-  window.abortLiveReq = async function (reqId) {
+  window.retryLiveReq = async function (reqId, btnEl) {
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "重发中…";
+    }
+    try {
+      const r = await apiFetch("/api/live/" + encodeURIComponent(reqId) + "/retry", { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) showToast("已触发手动重发（前端保持不断连）");
+      else showToast(d.error || "当前状态无法无痕重发", { type: r.status === 409 ? "error" : "info" });
+      await fetchLive();
+      setTimeout(() => fetchLive(), 220);
+      setTimeout(() => fetchLive(), 600);
+    } catch (e) {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = "重发";
+      }
+      showToast("发送重发指令失败，请检查网络连接后重试。", { type: "error" });
+    }
+  };
+
+  window.abortLiveReq = async function (reqId, btnEl) {
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "中止中…";
+    }
     try {
       const r = await apiFetch("/api/live/" + encodeURIComponent(reqId) + "/abort", { method: "POST" });
-      if (r.ok) showToast("已下发中止信号，正在释放上游连接");
+      if (r.ok) showToast("已触发即时中止，正在关闭上游连接");
       else showToast("该请求已结束或无需中止");
-      fetchLive();
+      await fetchLive();
+      setTimeout(() => fetchLive(), 220);
+      setTimeout(() => fetchLive(), 600);
     } catch (e) {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = "中止请求";
+      }
       showToast("发送中止信号失败，请检查网络连接后重试。", { type: "error" });
     }
+  };
+
+  window.dismissLivePulse = async function () {
+    try { await apiFetch("/api/live/dismiss", { method: "POST" }); } catch (e) {}
+    fetchLive();
   };
 
   /* =====================================================================
@@ -1249,6 +1331,7 @@
     $("subChanTestBtn").setAttribute("aria-selected", isTest ? "true" : "false");
     $("channelSubConfig").classList.toggle("is-hidden", isTest);
     $("channelSubTest").classList.toggle("is-hidden", !isTest);
+    if (currentTab === "channel" && typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
     if (isTest) {
       syncLabTargetOptions();
@@ -1268,6 +1351,7 @@
     $("badgeCookieActive").textContent = isWeb ? "当前主用" : "热备通道";
     $("badgeCookieActive").className = isWeb ? "pill primary" : "pill";
     $("sidebarChannelStatus").textContent = isWeb ? "在线 · Cookie 主用" : "在线 · Express 主用";
+    if ($("mobChannelText")) $("mobChannelText").textContent = isWeb ? "Cookie" : "Express";
   }
 
   window.selectChannel = async function (mode) {
@@ -1390,12 +1474,13 @@
     const enabledCount = validKeys.filter((k) => k.enabled !== false).length;
     const totalHits = validKeys.reduce((s, k) => s + Number(k.hits || 0), 0);
     $("navKeyBadge").textContent = String(enabledCount);
+    if ($("mobKeyCount")) $("mobKeyCount").textContent = enabledCount > 0 ? String(enabledCount) : "";
     $("keyPoolSub").textContent = `已启用 ${enabledCount} / ${validKeys.length} 把 · 命中次数按指纹长久留存`;
     $("expressTotalHitsPill").textContent = `池内累计命中 ${fmtNum(totalHits)} 次`;
 
     const box = $("keyPoolList");
     if (!KEYS.length) {
-      box.innerHTML = `<div class="empty-state">
+      box.innerHTML = `<div class="empty-state" data-empty="keys">
         <p>当前尚未配置 Express API Key。添加后将自动保存并在后台探测归属的 GCP Project ID。</p>
         <button type="button" class="btn btn-primary btn-sm" onclick="addKeyRow()">添加第一把 Key</button>
       </div>`;
@@ -1944,22 +2029,14 @@
 
     const preMap = { smart: "预填充：智能并入", keep_turn: "预填充：保留轮次", minimal: "预填充：最小占位", off: "预填充：关闭" };
     const thinkLabel = ntm === "off"
-      ? "思考：压制关闭"
-      : (ntm === "console" ? `思考：强制 ${lv || "默认"}` : `思考：跟随请求 (${lv || "自动"})`);
-    const antiLabel = sbox ? "抗截断：compose_reply" : "抗截断：原生透传";
-    const streamLabel = fake ? "输出：假流式保活" : "输出：真流式透传";
-    const arrow = `<span class="pipe-arrow" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>`;
+      ? "思考：关闭"
+      : (ntm === "console" ? `思考：${lv || "默认"}` : `思考：${lv || "自动"}`);
+    const antiLabel = sbox ? "抗截断：compose_reply" : "抗截断：原生";
+    const streamLabel = fake ? "假流式保活" : "真流式";
+    const sep = `<span class="pipe-sep" aria-hidden="true">→</span>`;
 
     $("livePipelineTrack").innerHTML = `
-      <span class="pipe-node on">客户端请求</span>
-      ${arrow}
-      <span class="pipe-node ${pre === "off" ? "muted" : "on"}">${preMap[pre] || pre}</span>
-      ${arrow}
-      <span class="pipe-node ${ntm === "off" ? "muted" : "think"}">${escHtml(thinkLabel)}</span>
-      ${arrow}
-      <span class="pipe-node ${sbox ? "mint" : "muted"}">${antiLabel}</span>
-      ${arrow}
-      <span class="pipe-node on">${streamLabel}</span>
+      <span class="pipe-item">请求</span>${sep}<span class="pipe-item ${pre === "off" ? "is-muted" : "is-hi"}">${preMap[pre] || pre}</span>${sep}<span class="pipe-item ${ntm === "off" ? "is-muted" : "is-think"}">${escHtml(thinkLabel)}</span>${sep}<span class="pipe-item ${sbox ? "is-mint" : "is-muted"}">${antiLabel}</span>${sep}<span class="pipe-item is-hi">${streamLabel}</span>
     `;
   }
 
@@ -2158,6 +2235,7 @@
     $("subParamGlobalBtn").setAttribute("aria-selected", isGlobal ? "true" : "false");
     $("paramsSubModel").classList.toggle("is-hidden", isGlobal);
     $("paramsSubGlobal").classList.toggle("is-hidden", !isGlobal);
+    if (currentTab === "params" && typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
   };
 
@@ -2752,6 +2830,7 @@
     $("logsSubRecords").classList.toggle("is-hidden", !isRec);
     $("logsSubTerminal").classList.toggle("is-hidden", isRec);
     syncMobileTermLock();
+    if (currentTab === "logs" && typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
     if (!isRec) {
       window.renderTerminal();
@@ -2792,12 +2871,12 @@
     const list = CALL_RECORDS.filter((r) => recFilter === "all" || r.group === recFilter);
     if (!list.length) {
       if (CALL_RECORDS.length === 0) {
-        box.innerHTML = `<div class="empty-state">
+        box.innerHTML = `<div class="empty-state" data-empty="records">
           <p>暂无调用记录。发起一次实测或客户端对话后，此处将持久化展示模型、缓存命中率、耗时分段与 Token 明细。</p>
           <button type="button" class="btn btn-ghost btn-sm" onclick="jumpToModelTest()">发起一次实测</button>
         </div>`;
       } else {
-        box.innerHTML = `<div class="empty-state">
+        box.innerHTML = `<div class="empty-state" data-empty="records">
           <p>当前筛选条件下没有匹配的调用记录。</p>
           <button type="button" class="btn btn-ghost btn-sm" onclick="setRecFilter('all')">显示全部记录</button>
         </div>`;
@@ -2926,9 +3005,13 @@
   };
 
   /* ── Live SSE Terminal + Real Telemetry Status ── */
+  const TERM_MAX_LINES = 250;
   let termAutoscroll = true;
   let termProgScroll = false;
+  let termProgTimer = 0;
   let LOG_RAW_LINES = [];
+  let termPendingLines = [];
+  let termDomSynced = false;
   let sseStatus = "connecting"; // "open" | "connecting" | "error"
   let termMatchCount = 0;
 
@@ -2953,7 +3036,7 @@
     if (cnt) {
       cnt.textContent = q
         ? `匹配 ${termMatchCount} / ${LOG_RAW_LINES.length} 行`
-        : `${LOG_RAW_LINES.length} / 250 行`;
+        : `${LOG_RAW_LINES.length} / ${TERM_MAX_LINES} 行`;
     }
   }
 
@@ -2961,18 +3044,33 @@
     termAutoscroll = Boolean(on);
     const btn = $("termPauseBtn");
     if (btn) {
-      btn.textContent = termAutoscroll ? "自动置底：开" : "自动置底：关";
+      btn.textContent = termAutoscroll ? "自动置底：开" : "自动置底：暂停";
+      btn.classList.toggle("is-auto-on", termAutoscroll);
       btn.setAttribute("aria-pressed", termAutoscroll ? "true" : "false");
     }
+  }
+
+  function holdProgScrollGuard() {
+    termProgScroll = true;
+    if (termProgTimer) clearTimeout(termProgTimer);
+    termProgTimer = setTimeout(() => {
+      termProgTimer = 0;
+      termProgScroll = false;
+    }, 80);
+  }
+
+  function pinTerminalBottomSync(box) {
+    if (!box) return;
+    holdProgScrollGuard();
+    box.scrollTop = Math.max(0, box.scrollHeight - box.clientHeight);
   }
 
   function scrollTerminalBottom() {
     const box = $("terminalBox");
     if (!box) return;
+    pinTerminalBottomSync(box);
     requestAnimationFrame(() => {
-      termProgScroll = true;
-      box.scrollTop = box.scrollHeight;
-      requestAnimationFrame(() => { termProgScroll = false; });
+      if (termAutoscroll) pinTerminalBottomSync(box);
     });
   }
 
@@ -2983,6 +3081,12 @@
       if (distFromBottom > 40 && termAutoscroll) setTermAutoscroll(false);
       else if (distFromBottom <= 10 && !termAutoscroll) setTermAutoscroll(true);
     }, { passive: true });
+
+    $("terminalBox").addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest("button.log-line") : null;
+      if (!btn || !$("terminalBox").contains(btn)) return;
+      copyRawLogLine(btn.dataset.raw || "");
+    });
   }
 
   function classifyLogLevel(line) {
@@ -2990,6 +3094,33 @@
     if (line.includes("⚠️") || line.includes("🔄") || line.includes("🛑") || line.includes("WARN") || line.includes("重试")) return "warn";
     if (line.includes("✅") || line.includes("🎉") || line.includes("💰")) return "ok";
     return "info";
+  }
+
+  function createLogLineButton(raw) {
+    const lv = classifyLogLevel(raw);
+    const m = raw.match(/^(\[\d{2}:\d{2}:\d{2}\])\s*([\s\S]*)$/);
+    const ts = m ? m[1] : "";
+    const body = (m ? m[2] : raw).replace(/\r?\n+$/, "");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "log-line";
+    btn.title = "点击或按回车复制本条日志";
+    btn.dataset.raw = raw;
+    if (ts) {
+      const tsEl = document.createElement("span");
+      tsEl.className = "log-ts";
+      tsEl.textContent = ts;
+      btn.appendChild(tsEl);
+    }
+    const lvEl = document.createElement("span");
+    lvEl.className = `log-lv-${lv}`;
+    lvEl.setAttribute("translate", "no");
+    lvEl.textContent = lv.toUpperCase();
+    btn.appendChild(lvEl);
+    const bodyEl = document.createElement("span");
+    bodyEl.textContent = body;
+    btn.appendChild(bodyEl);
+    return btn;
   }
 
   function highlightTerminalMatches(box, query) {
@@ -3017,44 +3148,98 @@
     if (ranges.length) CSS.highlights.set("term-match", new Highlight(...ranges));
   }
 
-  window.renderTerminal = function () {
+  function flushIncrementalTerminalLines() {
     const box = $("terminalBox");
     if (!box) return;
     const q = ($("termSearch") ? $("termSearch").value : "").trim().toLowerCase();
+    if (!termDomSynced || q) {
+      termPendingLines = [];
+      window.renderTerminal();
+      return;
+    }
+    const incoming = termPendingLines;
+    termPendingLines = [];
+    if (!incoming.length) {
+      updateTerminalTelemetry();
+      return;
+    }
+
+    holdProgScrollGuard();
+    if (box.firstElementChild && !box.firstElementChild.classList.contains("log-line")) {
+      box.textContent = "";
+    }
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < incoming.length; i++) {
+      frag.appendChild(createLogLineButton(incoming[i]));
+    }
+    box.appendChild(frag);
+
+    let removedH = 0;
+    while (box.childElementCount > TERM_MAX_LINES && box.firstElementChild) {
+      removedH += box.firstElementChild.offsetHeight || 0;
+      box.removeChild(box.firstElementChild);
+    }
+
+    termMatchCount = LOG_RAW_LINES.length;
+    updateTerminalTelemetry();
+
+    const termVisible = !$("logsSubTerminal").classList.contains("is-hidden");
+    if (termAutoscroll && termVisible) {
+      pinTerminalBottomSync(box);
+    } else if (!termAutoscroll && removedH > 0) {
+      box.scrollTop = Math.max(0, box.scrollTop - removedH);
+    }
+  }
+
+  window.renderTerminal = function () {
+    const box = $("terminalBox");
+    if (!box) return;
+    termPendingLines = [];
+    const q = ($("termSearch") ? $("termSearch").value : "").trim().toLowerCase();
     const filtered = [];
-    LOG_RAW_LINES.forEach((raw, idx) => {
-      if (!q || raw.toLowerCase().includes(q)) filtered.push({ raw, idx });
+    LOG_RAW_LINES.forEach((raw) => {
+      if (!q || raw.toLowerCase().includes(q)) filtered.push(raw);
     });
     termMatchCount = filtered.length;
     updateTerminalTelemetry();
+
+    const prevScrollTop = box.scrollTop;
+    holdProgScrollGuard();
     if (!filtered.length) {
       if (typeof CSS !== "undefined" && CSS.highlights) CSS.highlights.delete("term-match");
       box.innerHTML = `<div class="muted-note" style="padding:12px;">${LOG_RAW_LINES.length ? "没有匹配的日志行。" : "等待实时日志流接入…"}</div>`;
+      termDomSynced = !q;
       return;
     }
-    box.innerHTML = filtered.map(({ raw, idx }) => {
-      const lv = classifyLogLevel(raw);
-      const m = raw.match(/^(\[\d{2}:\d{2}:\d{2}\])\s*([\s\S]*)$/);
-      const ts = m ? m[1] : "";
-      const body = (m ? m[2] : raw).replace(/\r?\n+$/, "");
-      return `<button type="button" class="log-line" onclick="copySingleLog(${idx})" title="点击或按回车复制本条日志">`
-        + (ts ? `<span class="log-ts">${escHtml(ts)}</span>` : "")
-        + `<span class="log-lv-${lv}" translate="no">${lv.toUpperCase()}</span>`
-        + `<span>${escHtml(body)}</span></button>`;
-    }).join("");
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < filtered.length; i++) {
+      frag.appendChild(createLogLineButton(filtered[i]));
+    }
+    box.textContent = "";
+    box.appendChild(frag);
+    termDomSynced = !q;
     highlightTerminalMatches(box, q);
-    if (termAutoscroll && !$("logsSubTerminal").classList.contains("is-hidden")) scrollTerminalBottom();
+
+    const termVisible = !$("logsSubTerminal").classList.contains("is-hidden");
+    if (termAutoscroll && termVisible) {
+      pinTerminalBottomSync(box);
+    } else {
+      box.scrollTop = Math.min(prevScrollTop, Math.max(0, box.scrollHeight - box.clientHeight));
+    }
   };
 
-  window.copySingleLog = async function (idx) {
+  async function copyRawLogLine(raw) {
     const sel = window.getSelection ? window.getSelection().toString() : "";
     if (sel && sel.length > 0) return;
-    const raw = LOG_RAW_LINES[idx] || "";
     if (!raw) return;
     try {
       await navigator.clipboard.writeText(raw);
       showToast("已复制该条日志");
     } catch (e) { showToast("复制失败，请手动选中文本复制。", { type: "error" }); }
+  }
+
+  window.copySingleLog = async function (idx) {
+    return copyRawLogLine(LOG_RAW_LINES[idx] || "");
   };
 
   window.copyAllLogs = async function () {
@@ -3072,6 +3257,8 @@
 
   window.clearTerminal = function () {
     LOG_RAW_LINES = [];
+    termPendingLines = [];
+    termDomSynced = false;
     window.renderTerminal();
   };
 
@@ -3081,8 +3268,12 @@
     termRafPending = true;
     requestAnimationFrame(() => {
       termRafPending = false;
-      if (currentTab === "logs" && logsSubMode === "terminal") window.renderTerminal();
-      else updateTerminalTelemetry();
+      if (currentTab === "logs" && logsSubMode === "terminal") flushIncrementalTerminalLines();
+      else {
+        termDomSynced = false;
+        termPendingLines = [];
+        updateTerminalTelemetry();
+      }
     });
   }
 
@@ -3096,8 +3287,11 @@
       es.onmessage = function (e) {
         sseStatus = "open";
         if (!e.data || e.data.includes("keep-alive")) { updateTerminalTelemetry(); return; }
-        if (LOG_RAW_LINES.length >= 250) LOG_RAW_LINES.shift();
+        if (LOG_RAW_LINES.length >= TERM_MAX_LINES) LOG_RAW_LINES.shift();
         LOG_RAW_LINES.push(e.data);
+        if (currentTab === "logs" && logsSubMode === "terminal" && termDomSynced) {
+          termPendingLines.push(e.data);
+        }
         scheduleTerminalRender();
       };
     } catch (e) {
@@ -3113,7 +3307,7 @@
     const parts = [currentTab];
     if (currentTab === "channel" && channelSubMode !== "config") parts.push(channelSubMode);
     else if (currentTab === "params" && paramsSubMode !== "model") parts.push(paramsSubMode);
-    else if (currentTab === "logs" && logsSubMode !== "records") parts.push(logsSubMode);
+    else if (currentTab === "logs" && logsSubMode !== "terminal") parts.push(logsSubMode);
     const qs = new URLSearchParams();
     if (currentTab === "overview" && currentRange !== "today") qs.set("range", currentRange);
     if (currentTab === "params" && paramsSubMode === "model" && currentScope !== "__global__") qs.set("scope", currentScope);
@@ -3165,7 +3359,7 @@
     });
     refreshDirtyState();
     syncMobileTermLock();
-    if (typeof T.setSceneTab === "function") T.setSceneTab(tab);
+    if (typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
 
     if (tab === "overview" && overviewDirty && lastStatsPayload) {
@@ -3186,7 +3380,15 @@
   }
 
   function switchTab(tab) {
-    if (tab === currentTab) return;
+    if (tab === currentTab) {
+      if (tab === "logs" && logsSubMode === "terminal") {
+        setTermAutoscroll(true);
+        scrollTerminalBottom();
+      } else if (window.scrollY > 8) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      return;
+    }
     if (currentTab === "params" && countDirtyDiffs() > 0) {
       pendingAction = () => applyTab(tab);
       openDirtyModal();
