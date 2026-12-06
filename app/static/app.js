@@ -40,7 +40,8 @@
   ];
 
   const GLOBAL_KEYS = [
-    "express_location", "retry_max", "retry_backoff_seconds", "cross_channel_fallback",
+    "express_location", "express_location_fallback_enabled", "express_location_fallbacks",
+    "retry_max", "retry_backoff_seconds", "cross_channel_fallback",
     "img_compress_enabled", "img_compress_max_dim", "img_compress_max_mb", "img_compress_quality",
     "fake_streaming", "fake_streaming_interval",
     "resumable_enabled", "resumable_ttl_seconds", "resumable_max_streams",
@@ -223,14 +224,14 @@
     if (sBtn) {
       sBtn.classList.toggle("sfx-on", fxPaused);
       sBtn.setAttribute("aria-pressed", fxPaused ? "true" : "false");
-      sBtn.innerHTML = `${fxPaused ? playIcon : pauseIcon}<span id="sideFxText">氛围动效：${fxPaused ? "静" : "开"}</span>`;
+      sBtn.innerHTML = `${fxPaused ? playIcon : pauseIcon}<span id="sideFxText">氛围动效：${fxPaused ? "关" : "开"}</span>`;
     }
     const mSheetBtn = $("mobSheetFxBtn");
     if (mSheetBtn) {
       const fxOn = !fxPaused;
       mSheetBtn.classList.toggle("is-on", fxOn);
       mSheetBtn.setAttribute("aria-pressed", fxPaused ? "true" : "false");
-      mSheetBtn.innerHTML = `${fxPaused ? playIcon : pauseIcon}<span id="mobSheetFxText">氛围动效：${fxPaused ? "静" : "开"}</span>`;
+      mSheetBtn.innerHTML = `${fxPaused ? playIcon : pauseIcon}<span id="mobSheetFxText">氛围动效：${fxPaused ? "关" : "开"}</span>`;
     }
   }
 
@@ -240,16 +241,26 @@
   };
 
   function renderThemePickers() {
-    const html = T.renderThemePickerHtml(currentTheme);
-    ["sideThemeGrid", "mobThemeGrid"].forEach((id) => {
-      const el = $(id);
-      if (el) el.innerHTML = html;
-    });
+    const sideEl = $("sideThemeGrid");
+    if (sideEl) sideEl.innerHTML = T.renderThemePickerHtml(currentTheme, { layout: "sidebar" });
+    const mobEl = $("mobThemeGrid");
+    if (mobEl) mobEl.innerHTML = T.renderThemePickerHtml(currentTheme, { layout: "sheet" });
     const active = T.getThemeMeta(currentTheme);
-    if ($("mobThemeName") && active) $("mobThemeName").textContent = active.name;
+    if ($("mobThemeName") && active) {
+      $("mobThemeName").textContent = active.eyecare ? `${active.name} · 护眼` : active.name;
+    }
     if ($("mobThemeShort") && active) $("mobThemeShort").textContent = active.short || active.name.slice(0, 2);
     if ($("mobThemeOrb") && active) $("mobThemeOrb").className = `theme-swatch ${active.swatch} mob-theme-orb`;
     if ($("sideThemeDesc") && active) $("sideThemeDesc").textContent = active.desc;
+    const ecPills = document.querySelectorAll("[data-eyecare-pill]");
+    const ecText = currentTheme === "paper-day" ? "白天护眼" : (currentTheme === "vinyl-night" ? "低蓝光护眼" : "");
+    for (let i = 0; i < ecPills.length; i++) {
+      const p = ecPills[i];
+      p.textContent = ecText;
+      p.classList.toggle("is-hidden", !ecText);
+    }
+    if (window.AP2A_ICONS) window.AP2A_ICONS.applyThemeIcons(currentTheme);
+    if (T.renderHeroStages) T.renderHeroStages(currentTheme);
     T.renderThemeFx(currentTheme, { tab: getCurrentSceneKey() });
     updateTerminalTelemetry();
   }
@@ -740,24 +751,25 @@
       `;
     } else if (currentTheme === "vinyl-night") {
       donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="59.5" fill="none" stroke="#e5a738" stroke-opacity="0.30" stroke-width="1"/>
-        <circle cx="${cx}" cy="${cy}" r="57" fill="none" stroke="#e5a738" stroke-opacity="0.16" stroke-width="0.7"/>
-        <circle cx="${cx}" cy="${cy}" r="41" fill="none" stroke="#e5a738" stroke-opacity="0.24" stroke-width="0.9"/>
-        <circle cx="${cx}" cy="${cy}" r="38" fill="none" stroke="#e5a738" stroke-opacity="0.36" stroke-width="0.8" stroke-dasharray="2 3"/>
+        <circle cx="${cx}" cy="${cy}" r="59.5" fill="none" stroke="#cca059" stroke-opacity="0.34" stroke-width="1"/>
+        <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#ddd5c7" stroke-opacity="0.16" stroke-width="0.7"/>
+        <circle cx="${cx}" cy="${cy}" r="41" fill="none" stroke="#cca059" stroke-opacity="0.28" stroke-width="0.9"/>
+        <circle cx="${cx}" cy="${cy}" r="38" fill="none" stroke="#6ba892" stroke-opacity="0.32" stroke-width="0.8" stroke-dasharray="2 3"/>
+        <circle cx="64" cy="4.5" r="2.2" fill="#cca059"/>
       `;
     } else if (currentTheme === "paper-day") {
-      /* Minimal Xuan-paper ink-circle & single vermilion north dot */
+      /* Eye-care Xuan-paper scholar compass ring & softened vermilion north dot */
       donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#82725c" stroke-opacity="0.45" stroke-width="0.9"/>
-        <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#1c644e" stroke-opacity="0.32" stroke-width="0.8" stroke-dasharray="2 4"/>
-        <circle cx="64" cy="5.5" r="2.2" fill="#b0381a"/>
+        <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#7c6d58" stroke-opacity="0.45" stroke-width="0.9"/>
+        <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#2a6652" stroke-opacity="0.34" stroke-width="0.9" stroke-dasharray="2 3.5"/>
+        <circle cx="64" cy="5.5" r="2.2" fill="#ad4a41"/>
       `;
     } else if (currentTheme === "lacquer-night") {
-      /* Urushi maki-e fine double gold filament + crimson inner halo */
+      /* Authentic Chinese urushi double gold-filigree filament + crimson inner halo */
       donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="59" fill="none" stroke="#d4af70" stroke-opacity="0.46" stroke-width="0.9"/>
-        <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#e25a70" stroke-opacity="0.26" stroke-width="0.7"/>
-        <circle cx="${cx}" cy="${cy}" r="39.5" fill="none" stroke="#d4af70" stroke-opacity="0.36" stroke-width="0.8"/>
+        <circle cx="${cx}" cy="${cy}" r="59" fill="none" stroke="#d4af70" stroke-opacity="0.48" stroke-width="0.9"/>
+        <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#d85d87" stroke-opacity="0.30" stroke-width="0.7"/>
+        <circle cx="${cx}" cy="${cy}" r="39.5" fill="none" stroke="#d4af70" stroke-opacity="0.38" stroke-width="0.8"/>
       `;
     } else {
       donutDecor = `
@@ -851,10 +863,10 @@
     sparkEl.setAttribute("aria-label", `近 7 天请求趋势，单日峰值 ${fmtNum(peak)} 次，今日 ${fmtNum(pts[6] || 0)} 次`);
 
     if (currentTheme === "vinyl-night") {
-      /* 1) Hi-Fi Analog Equalizer LED Bricks */
+      /* 1) Eye-Care Hi-Fi Analog Equalizer LED Bricks (Low-blue-light sage + warm amber) */
       const colW = 24, gapX = (w - padX * 2 - colW * pts.length) / (pts.length - 1);
       const maxBricks = 9, brickH = 4.2, brickGap = 1.8;
-      let eqSvg = `<line x1="${padX}" y1="${h - 4}" x2="${w - padX}" y2="${h - 4}" stroke="#e5a738" stroke-opacity="0.26" stroke-width="1"/>`;
+      let eqSvg = `<line x1="${padX}" y1="${h - 4}" x2="${w - padX}" y2="${h - 4}" stroke="#cca059" stroke-opacity="0.24" stroke-width="1"/>`;
       pts.forEach((v, i) => {
         const bx = padX + i * (colW + gapX);
         const lit = peak > 0 ? Math.max(1, Math.round((v / peak) * maxBricks)) : 0;
@@ -863,34 +875,36 @@
         for (let b = 0; b < maxBricks; b++) {
           const by = h - 6 - (b + 1) * (brickH + brickGap);
           const isLit = b < lit;
-          const fill = !isLit ? "rgba(229,167,56,0.09)" : (b >= maxBricks - 2 ? "#ea775d" : (i === pts.length - 1 ? "#f5c463" : "#e5a738"));
+          const fill = !isLit ? "rgba(204,160,89,0.08)" : (b >= maxBricks - 2 ? "#cca059" : (b >= maxBricks - 4 ? "#a3a86b" : "#6ba892"));
           eqSvg += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${colW}" height="${brickH}" rx="1" fill="${fill}"/>`;
         }
         eqSvg += `</g>`;
       });
       sparkEl.innerHTML = eqSvg;
     } else if (currentTheme === "pop-day") {
-      /* 2) Comic Hard-Outline Bar Chart with Offset Drop Shadow */
+      /* 2) Comic Hard-Outline Bar Chart with Offset Drop Shadow & Halftone Stripe on Peak */
       const barW = 22, gapX = (w - padX * 2 - barW * pts.length) / (pts.length - 1);
-      let popSvg = `<line x1="${padX}" y1="${h - 5}" x2="${w - padX}" y2="${h - 5}" stroke="#1c192b" stroke-width="2"/>`;
+      let popSvg = `<defs><pattern id="popPeakHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ffd43b"/><line x1="0" y1="0" x2="0" y2="6" stroke="#1a1726" stroke-width="2.2"/></pattern></defs>
+        <line x1="${padX}" y1="${h - 5}" x2="${w - padX}" y2="${h - 5}" stroke="#1a1726" stroke-width="2"/>`;
       pts.forEach((v, i) => {
         const bx = padX + i * (barW + gapX);
         const bh = peak > 0 ? Math.max(9, (v / peak) * (h - 16)) : 7;
         const by = h - 5 - bh;
         const isLast = i === pts.length - 1;
-        const fill = isLast ? "#ffd43b" : (i % 2 === 0 ? "#2450e3" : "#0c8f59");
+        const isPeak = peak > 0 && v === peak;
+        const fill = isPeak ? "url(#popPeakHatch)" : (isLast ? "#ffd43b" : (i % 2 === 0 ? "#2450e3" : "#0c8f59"));
         const title = `${escHtml(spArr[i].label || "")}：${fmtNum(v)} 次请求`;
         popSvg += `<g><title>${title}</title>
-          <rect x="${(bx + 2.5).toFixed(1)}" y="${(by + 2).toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="3" fill="#1c192b"/>
-          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" stroke="#1c192b" stroke-width="2"/>
+          <rect x="${(bx + 2.5).toFixed(1)}" y="${(by + 2).toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="3" fill="#1a1726"/>
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" stroke="#1a1726" stroke-width="2"/>
         </g>`;
       });
       sparkEl.innerHTML = popSvg;
     } else if (currentTheme === "paper-day") {
-      /* 3) Xuan-Paper Bamboo-Slip Pillars + Vermilion Seal Cap (Paper-Day Exclusive!) */
+      /* 3) Eye-Care Xuan-Paper Bamboo-Slip Pillars + Muted Cinnabar Seal Cap */
       const barW = 14, gapX = (w - padX * 2 - barW * pts.length) / (pts.length - 1);
-      let scSvg = `<defs><linearGradient id="slipGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1c644e" stop-opacity="0.86"/><stop offset="100%" stop-color="#1c644e" stop-opacity="0.18"/></linearGradient></defs>
-        <line x1="${padX}" y1="${h - 5}" x2="${w - padX}" y2="${h - 5}" stroke="#82725c" stroke-width="1"/>`;
+      let scSvg = `<defs><linearGradient id="slipGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2a6652" stop-opacity="0.82"/><stop offset="100%" stop-color="#2a6652" stop-opacity="0.22"/></linearGradient></defs>
+        <line x1="${padX}" y1="${h - 5}" x2="${w - padX}" y2="${h - 5}" stroke="#7c6d58" stroke-width="1"/>`;
       pts.forEach((v, i) => {
         const bx = padX + i * (barW + gapX);
         const bh = peak > 0 ? Math.max(8, (v / peak) * (h - 15)) : 6;
@@ -898,16 +912,16 @@
         const title = `${escHtml(spArr[i].label || "")}：${fmtNum(v)} 次请求`;
         scSvg += `<g><title>${title}</title>
           <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="${bh.toFixed(1)}" rx="1.5" fill="url(#slipGrad)"/>
-          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="3" rx="1" fill="${i === pts.length - 1 ? "#b0381a" : "#1c644e"}"/>
+          <rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW}" height="3" rx="1" fill="${i === pts.length - 1 ? "#ad4a41" : "#2a6652"}"/>
         </g>`;
       });
       sparkEl.innerHTML = scSvg;
     } else if (currentTheme === "lacquer-night") {
-      /* 4) Exclusive Maki-e Gilded Curve + Crimson Lacquer Wash (Completely Distinct from Paper-Day!) */
+      /* 4) Authentic Chinese Urushi Lacquer Gilded Curve + Crimson Glaze Wash */
       sparkEl.innerHTML = `
         <defs>
           <linearGradient id="lacqWash" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#e25a70" stop-opacity="0.34"/>
+            <stop offset="0%" stop-color="#d85d87" stop-opacity="0.34"/>
             <stop offset="100%" stop-color="#d4af70" stop-opacity="0.02"/>
           </linearGradient>
         </defs>
@@ -918,9 +932,9 @@
           const isLast = i === coords.length - 1;
           const title = `${escHtml(spArr[i].label || "")}：${fmtNum(pts[i])} 次请求`;
           return isLast
-            ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="6" fill="rgba(226,90,112,0.28)"/>
-               <circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="#e25a70" stroke="#d4af70" stroke-width="1.3"><title>${title}</title></circle>`
-            : `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.4" fill="#191215" stroke="#d4af70" stroke-width="1.3"><title>${title}</title></circle>`;
+            ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="6" fill="rgba(216,93,135,0.28)"/>
+               <circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="#d85d87" stroke="#d4af70" stroke-width="1.3"><title>${title}</title></circle>`
+            : `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.4" fill="#1a1014" stroke="#d4af70" stroke-width="1.3"><title>${title}</title></circle>`;
         }).join("")}
       `;
     } else if (currentTheme === "star-night") {
@@ -1826,10 +1840,17 @@
   let MODEL_CATEGORIES = [];
   let currentScope = "__global__";
   let curAR = "";
+  let LOC_FALLBACKS = [];
   let pendingAction = null;
   let dirtyTriggerEl = null;
 
   function setElVal(id, v) {
+    if (id === "express_location_fallbacks") {
+      LOC_FALLBACKS = Array.isArray(v)
+        ? v.map((x) => String(x || "").trim()).filter(Boolean)
+        : [];
+      return;
+    }
     const el = $(id);
     if (!el) return;
     if (el.type === "checkbox") el.checked = Boolean(v);
@@ -1837,12 +1858,19 @@
   }
 
   function getElVal(id) {
+    if (id === "express_location_fallbacks") return LOC_FALLBACKS.slice();
     const el = $(id);
     if (!el) return "";
     return el.type === "checkbox" ? Boolean(el.checked) : el.value;
   }
 
   function normVal(key, val) {
+    if (key === "express_location_fallbacks") {
+      const arr = Array.isArray(val)
+        ? val.map((x) => String(x || "").trim()).filter(Boolean)
+        : [];
+      return JSON.stringify(arr);
+    }
     if (typeof val === "boolean") return val;
     if (GLOBAL_NUM_KEYS.has(key)) {
       const s = String(val == null ? "" : val).trim();
@@ -1850,6 +1878,156 @@
     }
     return String(val == null ? "" : val);
   }
+
+  function getExpressRegionMeta() {
+    const src = $("express_location");
+    const groups = [];
+    const labelMap = {};
+    if (!src) return { groups, labelMap };
+    Array.from(src.children).forEach((child) => {
+      if (child.tagName === "OPTION") {
+        const val = String(child.value || "").trim();
+        const label = String(child.textContent || val).trim();
+        if (val) {
+          labelMap[val] = label;
+          groups.push({ label: "", items: [{ value: val, label }] });
+        }
+      } else if (child.tagName === "OPTGROUP") {
+        const gLabel = String(child.label || "").trim();
+        const items = [];
+        Array.from(child.children).forEach((opt) => {
+          const val = String(opt.value || "").trim();
+          const label = String(opt.textContent || val).trim();
+          if (val) {
+            labelMap[val] = label;
+            items.push({ value: val, label });
+          }
+        });
+        if (items.length) groups.push({ label: gLabel, items });
+      }
+    });
+    return { groups, labelMap };
+  }
+
+  function renderLocFallbackUI() {
+    const panel = $("locFallbackPanel");
+    const picker = $("locFallbackPicker");
+    const listBox = $("locFallbackList");
+    const clearBtn = $("btnClearLocFallbacks");
+    if (!panel || !picker || !listBox) return;
+
+    const enabled = Boolean(getElVal("express_location_fallback_enabled"));
+    panel.classList.toggle("is-hidden", !enabled);
+
+    const primaryLoc = String(getElVal("express_location") || "").trim();
+    const { groups, labelMap } = getExpressRegionMeta();
+    const chosenSet = new Set(LOC_FALLBACKS);
+
+    const prevPick = picker.value;
+    let firstAvail = "";
+    let pickerHtml = "";
+    groups.forEach((g) => {
+      const optsHtml = g.items.map((it) => {
+        const isChosen = chosenSet.has(it.value);
+        const isPrimary = Boolean(primaryLoc && it.value === primaryLoc);
+        if (!isChosen && !isPrimary && !firstAvail) firstAvail = it.value;
+        const suffix = isChosen ? "（已添加）" : (isPrimary ? "（当前主区域）" : "");
+        return `<option value="${escHtml(it.value)}"${isChosen ? " disabled" : ""}>${escHtml(it.label + suffix)}</option>`;
+      }).join("");
+      if (g.label) pickerHtml += `<optgroup label="${escHtml(g.label)}">${optsHtml}</optgroup>`;
+      else pickerHtml += optsHtml;
+    });
+    picker.innerHTML = pickerHtml;
+    if (prevPick && !chosenSet.has(prevPick) && Array.from(picker.options).some((o) => o.value === prevPick && !o.disabled)) {
+      picker.value = prevPick;
+    } else if (firstAvail) {
+      picker.value = firstAvail;
+    } else {
+      const anyOpt = Array.from(picker.options).find((o) => !o.disabled);
+      if (anyOpt) picker.value = anyOpt.value;
+    }
+
+    if (clearBtn) clearBtn.classList.toggle("is-hidden", LOC_FALLBACKS.length === 0);
+
+    const primaryLabel = primaryLoc ? (labelMap[primaryLoc] || primaryLoc) : "默认（后端自选）";
+    let html = `
+      <div class="loc-fb-item is-primary">
+        <span class="loc-fb-badge is-primary">主</span>
+        <span class="loc-fb-name" translate="no">${escHtml(primaryLabel)}</span>
+        <span class="loc-fb-tag">第 1 圈优先</span>
+      </div>
+    `;
+
+    if (LOC_FALLBACKS.length === 0) {
+      html += `<div class="loc-fb-empty">尚未添加备用区域。从上方下拉框选择任意区域点击「+ 添加」，可按任意顺序自由编排（未添加时仅使用主区域）。</div>`;
+    } else {
+      html += LOC_FALLBACKS.map((loc, idx) => {
+        const lbl = labelMap[loc] || loc;
+        const dupPrimary = Boolean(primaryLoc && loc === primaryLoc);
+        return `
+          <div class="loc-fb-item">
+            <span class="loc-fb-badge num">${idx + 1}</span>
+            <span class="loc-fb-name" translate="no">${escHtml(lbl)}</span>
+            ${dupPrimary ? `<span class="loc-fb-tag is-warn">同主区域·自动跳过</span>` : ""}
+            <span class="loc-fb-actions">
+              <button type="button" class="loc-fb-btn" onclick="moveFallbackLocation(${idx}, -1)" ${idx === 0 ? "disabled" : ""} aria-label="上移 ${escHtml(loc)}" title="上移">↑</button>
+              <button type="button" class="loc-fb-btn" onclick="moveFallbackLocation(${idx}, 1)" ${idx === LOC_FALLBACKS.length - 1 ? "disabled" : ""} aria-label="下移 ${escHtml(loc)}" title="下移">↓</button>
+              <button type="button" class="loc-fb-btn is-del" onclick="removeFallbackLocation(${idx})" aria-label="移除 ${escHtml(loc)}" title="移除">×</button>
+            </span>
+          </div>
+        `;
+      }).join("");
+    }
+    listBox.innerHTML = html;
+  }
+
+  window.onExpressLocationChange = function () {
+    renderLocFallbackUI();
+    window.onParamChange();
+  };
+
+  window.onLocFallbackToggle = function () {
+    renderLocFallbackUI();
+    window.onParamChange();
+  };
+
+  window.addFallbackLocation = function () {
+    const picker = $("locFallbackPicker");
+    if (!picker) return;
+    const val = String(picker.value || "").trim();
+    if (!val) return;
+    if (LOC_FALLBACKS.includes(val)) {
+      showToast("该区域已在备用顺序中");
+      return;
+    }
+    LOC_FALLBACKS.push(val);
+    renderLocFallbackUI();
+    window.onParamChange();
+  };
+
+  window.moveFallbackLocation = function (idx, delta) {
+    const target = idx + delta;
+    if (idx < 0 || idx >= LOC_FALLBACKS.length || target < 0 || target >= LOC_FALLBACKS.length) return;
+    const tmp = LOC_FALLBACKS[idx];
+    LOC_FALLBACKS[idx] = LOC_FALLBACKS[target];
+    LOC_FALLBACKS[target] = tmp;
+    renderLocFallbackUI();
+    window.onParamChange();
+  };
+
+  window.removeFallbackLocation = function (idx) {
+    if (idx < 0 || idx >= LOC_FALLBACKS.length) return;
+    LOC_FALLBACKS.splice(idx, 1);
+    renderLocFallbackUI();
+    window.onParamChange();
+  };
+
+  window.clearFallbackLocations = function () {
+    if (!LOC_FALLBACKS.length) return;
+    LOC_FALLBACKS = [];
+    renderLocFallbackUI();
+    window.onParamChange();
+  };
 
   function fillModelSelects() {
     let scopeHtml = `<option value="__global__">全局默认（对所有模型）</option>`;
@@ -1993,6 +2171,7 @@
 
   function applyGlobalToForm() {
     GLOBAL_KEYS.forEach((k) => setElVal(k, GLOBAL_SETTINGS[k]));
+    renderLocFallbackUI();
   }
 
   function countModelDirty() {
@@ -2084,6 +2263,8 @@
   function collectGlobalInfraPatch() {
     return {
       express_location: getElVal("express_location"),
+      express_location_fallback_enabled: Boolean(getElVal("express_location_fallback_enabled")),
+      express_location_fallbacks: LOC_FALLBACKS.slice(),
       img_compress_enabled: Boolean(getElVal("img_compress_enabled")),
       img_compress_max_dim: numOr("img_compress_max_dim", 1536),
       img_compress_max_mb: numOr("img_compress_max_mb", 1.5),
@@ -3024,12 +3205,12 @@
       dot.className = "term-sse-dot" + (sseStatus === "open" ? "" : (sseStatus === "error" ? " is-error" : " is-connecting"));
     }
     const labelMap = {
-      "sky-day": { open: "实时气泡流 · 已连接", connecting: "实时气泡流 · 连接中…", error: "实时气泡流 · 自动重连中" },
-      "paper-day": { open: "茶寮实录 · 墨迹在线", connecting: "茶寮实录 · 接入中…", error: "茶寮实录 · 断线重连中" },
-      "pop-day": { open: "LIVE LOG · 在线同步", connecting: "LIVE LOG · 连接中…", error: "LIVE LOG · 重连中" },
-      "star-night": { open: "OBSERVATORY SSE · LINKED", connecting: "OBSERVATORY SSE · SYNCING…", error: "OBSERVATORY SSE · RECONNECTING" },
-      "lacquer-night": { open: "漆阁实录 · 在线", connecting: "漆阁实录 · 接入中…", error: "漆阁实录 · 断线重连中" },
-      "vinyl-night": { open: "HI-FI MON · SIGNAL LOCKED", connecting: "HI-FI MON · LOCKING…", error: "HI-FI MON · NO CARRIER" }
+      "sky-day": { open: "实时气泡流 · 在线", connecting: "实时气泡流 · 连接中…", error: "实时气泡流 · 自动重连中" },
+      "paper-day": { open: "茶寮日志 · 在线", connecting: "茶寮日志 · 连接中…", error: "茶寮日志 · 断线重连中" },
+      "pop-day": { open: "波普终端 · 在线", connecting: "波普终端 · 连接中…", error: "波普终端 · 自动重连中" },
+      "star-night": { open: "极夜遥测 · 在线", connecting: "极夜遥测 · 连接中…", error: "极夜遥测 · 断线重连中" },
+      "lacquer-night": { open: "漆阁实录 · 在线", connecting: "漆阁实录 · 连接中…", error: "漆阁实录 · 断线重连中" },
+      "vinyl-night": { open: "黑胶监听 · 在线", connecting: "黑胶监听 · 连接中…", error: "黑胶监听 · 断线重连中" }
     };
     const pack = labelMap[currentTheme] || labelMap["sky-day"];
     if (st) st.textContent = pack[sseStatus] || pack.connecting;

@@ -221,6 +221,21 @@ class AppState:
 
     # ---------- 控制台可调设置 ----------
 
+    @staticmethod
+    def _normalize_location_fallbacks(val) -> list:
+        raw_items = []
+        if isinstance(val, str):
+            raw_items = [x.strip() for x in val.split(",")]
+        elif isinstance(val, (list, tuple)):
+            raw_items = [str(x or "").strip() for x in val]
+        out, seen = [], set()
+        for item in raw_items:
+            if not item or item in seen:
+                continue
+            seen.add(item)
+            out.append(item)
+        return out
+
     def get_settings(self) -> dict:
         """完整设置（内置默认 + 持久化覆盖），保证所有键都存在；返回深拷贝。"""
         with self._lock:
@@ -230,6 +245,12 @@ class AppState:
                 for k, v in stored.items():
                     if k in merged:
                         merged[k] = copy.deepcopy(v)
+            merged["express_location_fallback_enabled"] = bool(
+                merged.get("express_location_fallback_enabled", False)
+            )
+            merged["express_location_fallbacks"] = self._normalize_location_fallbacks(
+                merged.get("express_location_fallbacks")
+            )
             # 采样参数与策略已彻底废弃：始终静默剥离，输出上限交由模型原生默认控制（避免旧 web_state.json 残留生效）
             merged["sampling_policy"] = "auto"
             merged["default_temperature"] = None
@@ -241,10 +262,16 @@ class AppState:
         with self._lock:
             stored = self._state.get("settings")
             if isinstance(stored, dict) and key in stored:
-                return copy.deepcopy(stored[key])
-            if key in app_config.DEFAULT_SETTINGS:
-                return copy.deepcopy(app_config.DEFAULT_SETTINGS[key])
-            return default
+                val = copy.deepcopy(stored[key])
+            elif key in app_config.DEFAULT_SETTINGS:
+                val = copy.deepcopy(app_config.DEFAULT_SETTINGS[key])
+            else:
+                return default
+            if key == "express_location_fallback_enabled":
+                return bool(val)
+            if key == "express_location_fallbacks":
+                return self._normalize_location_fallbacks(val)
+            return val
 
     def update_settings(self, patch: dict) -> dict:
         """合并更新设置，只接受已知键，返回更新后的完整设置。"""
@@ -256,7 +283,12 @@ class AppState:
             accepted = 0
             for k, v in patch.items():
                 if k in app_config.DEFAULT_SETTINGS and k != "model_overrides":
-                    current[k] = v
+                    if k == "express_location_fallback_enabled":
+                        current[k] = bool(v)
+                    elif k == "express_location_fallbacks":
+                        current[k] = self._normalize_location_fallbacks(v)
+                    else:
+                        current[k] = v
                     accepted += 1
             self._state["settings"] = current
             self._save()

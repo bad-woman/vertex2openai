@@ -600,6 +600,12 @@ def _build_lab_inspect_summary(body: LabRequestBody) -> Dict[str, Any]:
 
     forced_target, disable_retries, target_err, target_human = _resolve_lab_target(body.target)
     loc = str(eff.get("express_location") or "global").strip() or "默认"
+    loc_fb_on = bool(app_state.get_setting("express_location_fallback_enabled", False))
+    loc_fb_list = [
+        x for x in (app_state.get_setting("express_location_fallbacks", []) or [])
+        if x and x != str(eff.get("express_location") or "").strip()
+    ]
+    loc_fb_note = f"（整轮 429 换区：{' → '.join(loc_fb_list)}）" if (loc_fb_on and loc_fb_list) else ""
 
     if forced_target is not None:
         use_cookie = forced_target["channel"] == "cookie"
@@ -615,7 +621,7 @@ def _build_lab_inspect_summary(body: LabRequestBody) -> Dict[str, Any]:
         channel_desc = (
             "跟随主通道 · Studio Cookie 直连"
             if use_cookie
-            else f"跟随主通道 · Express SDK（{enabled_keys} 把可用 Key · {loc}）"
+            else f"跟随主通道 · Express SDK（{enabled_keys} 把可用 Key · {loc}{loc_fb_note}）"
         )
         if target_err:
             channel_desc = f"目标异常：{target_err}"
@@ -658,6 +664,8 @@ def _build_lab_inspect_summary(body: LabRequestBody) -> Dict[str, Any]:
         "targeted_single_shot": bool(disable_retries),
         "channel": "cookie" if use_cookie else "express",
         "express_location": loc if not use_cookie else None,
+        "express_location_fallback_enabled": loc_fb_on if not use_cookie else False,
+        "express_location_fallbacks": loc_fb_list if (not use_cookie and loc_fb_on) else [],
         "stream": bool(req_obj.stream),
         "fake_streaming": fake_on,
         "thinking_config": tk,

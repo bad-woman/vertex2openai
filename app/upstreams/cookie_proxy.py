@@ -43,7 +43,14 @@ from message_processing import (
     _requires_signature,
 )
 from logger import stats
-from signature_store import SignatureRecord, SignatureState, signature_store, image_signature_store, SKIP_VALIDATOR_SENTINEL
+from signature_store import (
+    SignatureRecord,
+    SignatureState,
+    signature_store,
+    image_signature_store,
+    text_signature_store,
+    SKIP_VALIDATOR_SENTINEL,
+)
 from schema_validation import validate_request_schemas
 from synthetic_wrapper import (
     SyntheticSandboxSpec,
@@ -763,7 +770,7 @@ def _convert_messages_to_contents(
             if tc_id and fn_name:
                 call_names[tc_id] = fn_name
 
-    for msg in messages:
+    for msg_idx, msg in enumerate(messages):
         role = msg.role
         content = msg.content
         if role in ("system", "developer"):
@@ -889,6 +896,28 @@ def _convert_messages_to_contents(
             parts = openai_content_to_wire_parts(content, for_model_role=is_model_turn)
             if is_model_turn:
                 _attach_message_signature(parts, msg)
+                if (
+                    require_sig
+                    and msg_idx < len(messages) - 1
+                    and not getattr(msg, "_is_prefill_stub", False)
+                    and parts
+                    and not any(p.get("thoughtSignature") for p in parts)
+                    and all("inlineData" not in p and "fileData" not in p for p in parts)
+                ):
+                    c_sig, c_kind = text_signature_store.get(model_name, _plain_text_of(content))
+                    encoded_c = _encode_wire_signature(c_sig)
+                    if encoded_c:
+                        if c_kind == "signature_only":
+                            parts.append({"text": "", "thoughtSignature": encoded_c})
+                        else:
+                            t_part = next(
+                                (p for p in reversed(parts) if "text" in p and not _is_thought_part(p)),
+                                None,
+                            )
+                            if t_part is not None:
+                                t_part["thoughtSignature"] = encoded_c
+                            else:
+                                parts.append({"text": "", "thoughtSignature": encoded_c})
         if parts:
             if is_model_turn:
                 for p in parts:
@@ -1173,12 +1202,12 @@ async def _iter_json_objects(response) -> AsyncGenerator[dict, None]:
                 pass
 
 
-_FINISH_FILTERED = {"SAFETY", "PROHIBITED_CONTENT", "RECITATION", "BLOCKLIST", "SPII", "IMAGE_SAFETY"}
+_FINISH_FILTERED = {"SAFETY", "PROHIBITED_CONTENT", "RECITATION", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "MODEL_ARMOR"}
 
 
 def _map_finish_reason(raw: str | None) -> str:
     r = (raw or "").upper()
-    if r in ("MAX_TOKENS", "MALFORMED_FUNCTION_CALL", "MALFORMED_RESPONSE", "UNEXPECTED_TOOL_CALL"):
+    if r in ("MAX_TOKENS", "CONTINUATION", "MALFORMED_FUNCTION_CALL", "MALFORMED_RESPONSE", "UNEXPECTED_TOOL_CALL"):
         return "length"
     if r in _FINISH_FILTERED:
         return "content_filter"
@@ -1784,6 +1813,8 @@ async def _collect_full_response_once(
                     yield self._t
 
             pending_img_bytes: list[bytes] = []
+            last_text_sig: Optional[bytes] = None
+            last_text_sig_kind: str = ""
             async for obj in _iter_json_objects(_F(response.text)):
                 sampler.add(obj)
                 for et, data in _extract_from_results(obj):
@@ -1803,6 +1834,10 @@ async def _collect_full_response_once(
                         sig_b = _signature_bytes_from_wire(data.get("value"))
                         if sig_b:
                             fc_assembler.note_turn_signature(sig_b)
+                            pk = data.get("part_kind") or ""
+                            if pk in ("text", "signature_only"):
+                                last_text_sig = sig_b
+                                last_text_sig_kind = pk
                         if sig_b and pending_img_bytes:
                             for ib in pending_img_bytes:
                                 if not image_signature_store.get(ib):
@@ -1872,6 +1907,16 @@ async def _collect_full_response_once(
                 full_text += f"\n\n[Studio 中途报错] {fatal_error}"
 
             _fake_fin_r = "stop" if (fc_assembler.synthetic_halted or bool(synth_extra_halted)) else _map_finish_reason(finish_raw)
+            if (
+                not fc_assembler.synthetic_hit
+                and not pending_img_bytes
+                and last_text_sig
+                and last_text_sig_kind in ("text", "signature_only")
+                and "data:image/" not in full_text
+            ):
+                text_signature_store.put(base_model_name, full_text, last_text_sig, last_text_sig_kind)
+                if safety_html:
+                    text_signature_store.put(base_model_name, full_text + safety_html, last_text_sig, last_text_sig_kind)
             return {
                 "kind": "ok",
                 "full_text": full_text + safety_html,
@@ -1881,6 +1926,8 @@ async def _collect_full_response_once(
                 "finish_reason": _fake_fin_r,
                 "raw_finish_reason": str(finish_raw or ""),
                 "usage_meta": usage_meta,
+                "text_sig": (last_text_sig if (not fc_assembler.synthetic_hit and not pending_img_bytes) else None),
+                "text_sig_kind": (last_text_sig_kind if (not fc_assembler.synthetic_hit and not pending_img_bytes) else ""),
             }
 
         return await _collect_full_response_once_impl()
@@ -2152,6 +2199,8 @@ class CookieProxyUpstream(BaseUpstream):
                 full_text = res.get("full_text") or ""
                 if prefill_text:
                     full_text = prefill_text + strip_prefill_overlap(prefill_text, full_text)
+                    if res.get("text_sig") and res.get("text_sig_kind") in ("text", "signature_only") and "data:image/" not in full_text:
+                        text_signature_store.put(base_model_name, full_text, res["text_sig"], res["text_sig_kind"])
                 if res.get("reasoning_text"):
                     yield _make_openai_chunk(response_id, model_display, reasoning_content=res["reasoning_text"])
                 yield _make_openai_chunk(response_id, model_display, content=full_text or " ")
@@ -2569,6 +2618,26 @@ class CookieProxyUpstream(BaseUpstream):
                                 google["thought_signature"] = last_signed["thought_signature"]
                                 google["thought_signature_part"] = last_signed["kind"]
                             final_extra = {"google": google}
+                            if (
+                                not fc_assembler.synthetic_hit
+                                and not got_tool_call
+                                and not pending_stream_imgs
+                                and last_signed
+                                and last_signed.get("kind") in ("text", "signature_only")
+                            ):
+                                _ck_raw_txt = "".join(
+                                    (it.get("text") or "") for it in stream_ordinary_metadata if it.get("kind") == "text"
+                                )
+                                if "data:image/" not in _ck_raw_txt:
+                                    text_signature_store.put(
+                                        base_model_name, _ck_raw_txt, last_signed["thought_signature"], last_signed["kind"]
+                                    )
+                                    if prefill_text:
+                                        _ck_deliv = prefill_text + strip_prefill_overlap(prefill_text, _ck_raw_txt)
+                                        if _ck_deliv != _ck_raw_txt:
+                                            text_signature_store.put(
+                                                base_model_name, _ck_deliv, last_signed["thought_signature"], last_signed["kind"]
+                                            )
 
                     silent_eof_warning = bool(
                         not finish_raw
@@ -2926,6 +2995,19 @@ class CookieProxyUpstream(BaseUpstream):
                     google["part_order"] = part_order
             if message_extra:
                 message_obj["extra_content"] = message_extra
+                if (
+                    not fc_assembler.synthetic_hit
+                    and not tool_calls
+                    and not pending_nonstream_imgs
+                    and "data:image/" not in full_text
+                ):
+                    _ns_g = (message_extra.get("google") or {})
+                    _ns_sig = _ns_g.get("thought_signature")
+                    _ns_kind = _ns_g.get("thought_signature_part") or "text"
+                    if _ns_sig and _ns_kind in ("text", "signature_only"):
+                        text_signature_store.put(base_model_name, full_text, _ns_sig, _ns_kind)
+                        if content_value != full_text:
+                            text_signature_store.put(base_model_name, content_value, _ns_sig, _ns_kind)
 
             return JSONResponse(content={
                 "id": response_id,

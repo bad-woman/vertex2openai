@@ -41,6 +41,8 @@ from call_tracker import (
     _um_get_int,
     _extract_raw_usage_fields,
     _extract_cached_tokens,
+    _extract_initial_prompt_tokens,
+    _build_openai_usage_dict,
     _reconcile_usage_counts,
     _extract_usage_detail,
     _extract_usage,
@@ -50,6 +52,7 @@ from call_tracker import (
     _chunk_has_model_token,
     CallTraceTracker,
 )
+from signature_store import text_signature_store
 from synthetic_wrapper import (
     _BUILTIN_SEARCH_NAMES,
     extract_synthetic_content,
@@ -104,6 +107,20 @@ def _sdk_supports_response_json_schema() -> bool:
 
 
 _USE_RESPONSE_JSON_SCHEMA = _sdk_supports_response_json_schema()
+
+
+def _sdk_supports_auto_continuation() -> bool:
+    try:
+        fields = getattr(types.GenerateContentConfig, "model_fields", None) or {}
+        if "automatic_continuation" in fields:
+            return True
+        ann = getattr(types.GenerateContentConfig, "__annotations__", None) or {}
+        return "automatic_continuation" in ann
+    except Exception:
+        return False
+
+
+_SDK_SUPPORTS_AUTO_CONTINUATION = _sdk_supports_auto_continuation()
 
 
 def _safety_score_enabled() -> bool:
@@ -300,7 +317,12 @@ def create_generation_config(request: OpenAIRequest) -> Dict[str, Any]:
     if config.get("max_output_tokens") is not None and not is_image_model:
         _fake_on = bool(app_state.get_setting("fake_streaming", app_config.FAKE_STREAMING_ENABLED))
         _is_real_stream = bool(getattr(request, "stream", False) and not _fake_on)
-        _clamped_max = mc.clamp_max_output_tokens(request.model or "", config["max_output_tokens"], is_real_stream=_is_real_stream)
+        _clamped_max = mc.clamp_max_output_tokens(
+            request.model or "",
+            config["max_output_tokens"],
+            is_real_stream=_is_real_stream,
+            sdk_auto_continuation=_SDK_SUPPORTS_AUTO_CONTINUATION,
+        )
         if _clamped_max is not None:
             config["max_output_tokens"] = _clamped_max
         else:
@@ -767,7 +789,14 @@ class ToolCallIndexer:
             from signature_store import signature_store, SignatureRecord, SignatureState
             rec = signature_store.get_record(first_id)
             if rec is None or rec.state is not SignatureState.SIGNED:
-                signature_store.put_record(first_id, SignatureRecord(SignatureState.SIGNED, sig))
+                signature_store.put_record(
+                    first_id,
+                    SignatureRecord(
+                        SignatureState.SIGNED,
+                        sig,
+                        upstream_id=bool(rec and rec.upstream_id),
+                    ),
+                )
 
     def bind_trailing_image_signature(self, candidate_index: int, sig: Optional[bytes]) -> None:
         if not sig:
@@ -926,7 +955,10 @@ def convert_chunk_to_openai(chunk: Any, model_name: str, response_id: str, candi
             else:
                 raw_gemini_finish_reason_str = str(raw_gemini_finish_reason).upper()
 
-            if raw_gemini_finish_reason_str == "STOP":
+            if raw_gemini_finish_reason_str == "CONTINUATION":
+                # 分段续写（Long Decode）中间段标记，不可提前结束下游流或冲刷工具聚合器
+                openai_finish_reason = None
+            elif raw_gemini_finish_reason_str == "STOP":
                 openai_finish_reason = "stop"
             elif raw_gemini_finish_reason_str in (
                 "MAX_TOKENS",
@@ -942,6 +974,7 @@ def convert_chunk_to_openai(chunk: Any, model_name: str, response_id: str, candi
                 "BLOCKLIST",
                 "SPII",
                 "IMAGE_SAFETY",
+                "MODEL_ARMOR",
             ):
                 openai_finish_reason = "content_filter"
             elif raw_gemini_finish_reason_str in ["TOOL_CODE", "FUNCTION_CALL"]:
@@ -1190,7 +1223,7 @@ async def _chunk_openai_response_dict_for_sse(
     yield "data: [DONE]\n\n"
 
 
-def _prepend_prefill(openai_dict: Dict[str, Any], prefill_text: str) -> Dict[str, Any]:
+def _prepend_prefill(openai_dict: Dict[str, Any], prefill_text: str, *, cache_model: str = "", allow_text_sig_cache: bool = False) -> Dict[str, Any]:
     if not prefill_text:
         return openai_dict
     try:
@@ -1199,7 +1232,14 @@ def _prepend_prefill(openai_dict: Dict[str, Any], prefill_text: str) -> Dict[str
             if not isinstance(msg, dict) or msg.get("tool_calls"):
                 continue
             existing = msg.get("content") or ""
-            msg["content"] = prefill_text + strip_prefill_overlap(prefill_text, existing)
+            merged_content = prefill_text + strip_prefill_overlap(prefill_text, existing)
+            msg["content"] = merged_content
+            if allow_text_sig_cache and cache_model and "data:image/" not in merged_content:
+                google_ex = ((msg.get("extra_content") or {}).get("google") or {})
+                sig_val = google_ex.get("thought_signature")
+                sig_part = google_ex.get("thought_signature_part") or "text"
+                if sig_val and sig_part in ("text", "signature_only"):
+                    text_signature_store.put(cache_model, merged_content, sig_val, sig_part)
     except Exception:
         pass
     return openai_dict
@@ -1709,15 +1749,97 @@ async def execute_unified_completion(
         max_retries = 0
     is_image_request = mc.get_profile(request_obj.model)["is_image"]
 
-    def _note_target_meta(t: dict, **extra: Any) -> None:
+    primary_location = str(app_state.get_setting("express_location", "global") or "").strip()
+    loc_fallback_enabled = bool(app_state.get_setting("express_location_fallback_enabled", False))
+    raw_loc_fallbacks = app_state.get_setting("express_location_fallbacks", []) or []
+    location_sequence: List[str] = [primary_location]
+    if loc_fallback_enabled and isinstance(raw_loc_fallbacks, list):
+        for _floc in raw_loc_fallbacks:
+            _fs = str(_floc or "").strip()
+            if _fs and _fs not in location_sequence:
+                location_sequence.append(_fs)
+    location_rotation_active = bool(loc_fallback_enabled and len(location_sequence) > 1 and not disable_retries)
+    loc_cycle_idx = 0
+    dead_locations: set[str] = set()
+    cycle_saw_express_retryable = False
+
+    def _loc_label(loc: str) -> str:
+        return loc if loc else "默认"
+
+    def _current_express_location() -> str:
+        if not location_rotation_active:
+            return primary_location
+        n_locs = len(location_sequence)
+        for off in range(n_locs):
+            cand_loc = location_sequence[(loc_cycle_idx + off) % n_locs]
+            if cand_loc not in dead_locations:
+                return cand_loc
+        return primary_location
+
+    def _next_live_location_after(cur_idx: int) -> Optional[int]:
+        n_locs = len(location_sequence)
+        for off in range(1, n_locs + 1):
+            idx_c = (cur_idx + off) % n_locs
+            if location_sequence[idx_c] not in dead_locations:
+                return idx_c
+        return None
+
+    def _advance_location_cycle() -> Optional[tuple[str, str]]:
+        nonlocal loc_cycle_idx, cycle_saw_express_retryable
+        if not location_rotation_active or not cycle_saw_express_retryable:
+            cycle_saw_express_retryable = False
+            return None
+        cycle_saw_express_retryable = False
+        prev_loc = _current_express_location()
+        nxt_idx = _next_live_location_after(loc_cycle_idx)
+        if nxt_idx is None:
+            return None
+        loc_cycle_idx = nxt_idx
+        new_loc = location_sequence[loc_cycle_idx]
+        if new_loc != prev_loc:
+            return prev_loc, new_loc
+        return None
+
+    def _try_rotate_dead_pin_location(
+        failed_loc: str,
+        e_pin: Exception,
+        ctx_obj: dict,
+        key_rec: dict,
+        target_label: str,
+    ) -> Optional[dict]:
+        """当开启整轮自动换区且当前区域对目标模型返回 404 时，本请求内拉黑该区域并切至下一个存活区域。"""
+        nonlocal loc_cycle_idx
+        if not location_rotation_active or not is_location_pin_failure(e_pin):
+            return None
+        err_low = str(e_pin).lower()
+        if "404" not in err_low and "not found" not in err_low:
+            return None
+        dead_locations.add(failed_loc)
+        nxt_idx = _next_live_location_after(loc_cycle_idx)
+        if nxt_idx is None:
+            return None
+        loc_cycle_idx = nxt_idx
+        new_loc = location_sequence[loc_cycle_idx]
+        if new_loc == failed_loc:
+            return None
+        _, pin_msg = extract_upstream_error(e_pin)
+        print(
+            f"↩️ [自动换区] [{target_label}] 区域 {_loc_label(failed_loc)} 不可用（{pin_msg[:300]}），"
+            f"本次请求已跳过该区域，立即切至 {_loc_label(new_loc)} 重试。"
+        )
+        return express_upstream.build_key_call_spec(
+            ctx_obj, key_rec, location_override=new_loc
+        )
+
+    def _note_target_meta(t: dict, *, location_override: Optional[str] = None, **extra: Any) -> None:
         if result_meta is None:
             return
         krec = t.get("key_record") or {}
-        loc_v = (
-            (str(app_state.get_setting("express_location", "global") or "global").strip() or "默认")
-            if t.get("channel") == "express"
-            else "Studio"
-        )
+        if t.get("channel") == "express":
+            raw_loc = _current_express_location() if location_override is None else location_override
+            loc_v = _loc_label(str(raw_loc or "").strip())
+        else:
+            loc_v = "Studio"
         _touch_meta(
             channel=t.get("channel", ""),
             cred_short=_short_cred_name(t),
@@ -1734,16 +1856,20 @@ async def execute_unified_completion(
         target_cur: dict,
         target_nxt: dict,
         upstream_retry_after: Optional[float] = None,
+        *,
+        is_retryable_err: bool = True,
     ) -> float:
-        """两档退避等待策略（适配快速模式公共池高频 429）：
-        - 情况 A：切换到本轮周期内尚未试过的另一把可用凭证时，仅等 0.3~0.6s 立即换号敲门；
+        """两档退避等待策略（适配快速模式公共池高频 429，支持外层整圈自动换区）：
+        - 情况 A：切换到本轮周期内尚未试过的另一把可用凭证时，仅等 0.3~0.6s 立即换号敲门（保持本轮区域不变）；
         - 情况 B：单凭证原地重试，或所有可用凭证已试满一整轮准备进入下一轮敲门时，
-          清空本轮已试集合，并按控制台 retry_backoff_seconds（施加 0.8~1.2 随机抖动）退避等待
-          （若上游明确给出了更短的 Retry-After 秒数则优先参考）。
+          清空本轮已试集合、按控制台 retry_backoff_seconds（施加 0.8~1.2 随机抖动）退避等待；
+          若开启了「429 整轮自动换区」且本轮存在 Express 可重试失败，同步把下一轮整体切换至下一个备用区域。
         """
-        nonlocal tried_target_ids_in_cycle
+        nonlocal tried_target_ids_in_cycle, cycle_saw_express_retryable
         if target_cur:
             tried_target_ids_in_cycle.add(target_cur["id"])
+            if target_cur.get("channel") == "express" and is_retryable_err:
+                cycle_saw_express_retryable = True
 
         switching_to_fresh_target = bool(
             target_nxt
@@ -1754,8 +1880,16 @@ async def execute_unified_completion(
         if switching_to_fresh_target:
             return round(random.uniform(0.30, 0.60), 2)
 
-        # 所有存活凭证均已轮试完一圈（或仅配置了单个凭证）：重置本轮集合，执行完整周期退避
+        # 所有存活凭证均已轮试完一圈（或仅配置了单个凭证）：重置本轮集合，若已开启换区则整圈切换下一备用区域
         tried_target_ids_in_cycle.clear()
+        rotated = _advance_location_cycle()
+        if rotated is not None:
+            prev_loc, next_loc = rotated
+            seq_desc = " → ".join(_loc_label(x) for x in location_sequence if x not in dead_locations)
+            print(
+                f"🌍 [自动换区重试] 本轮区域 {_loc_label(prev_loc)} 全部可用凭证均遇限流/繁忙，"
+                f"下一轮将整体切换至备用区域 {_loc_label(next_loc)}（当前序列：{seq_desc}）。"
+            )
         effective_base = float(base_sec)
         if upstream_retry_after is not None and 0.5 <= upstream_retry_after < effective_base:
             effective_base = upstream_retry_after
@@ -1830,7 +1964,10 @@ async def execute_unified_completion(
                     # ---------- 1A. 当前轮次使用 Express Key ----------
                     if target["channel"] == "express":
                         ctx, actual_prompt, _ = await _get_express_ctx(no_sandbox=sandbox_downgraded)
-                        spec = express_upstream.build_key_call_spec(ctx, target["key_record"])
+                        active_express_loc = _current_express_location()
+                        spec = express_upstream.build_key_call_spec(
+                            ctx, target["key_record"], location_override=active_express_loc
+                        )
                         current_client = spec["client"]
                         model_to_call = spec["model_to_call"]
                         fallback_model = spec["fallback_model"]
@@ -1861,7 +1998,9 @@ async def execute_unified_completion(
                                 raw_gemini_response = None
                                 unary_cfg = strip_stream_fc_args_from_config(gen_config_dict)
                                 fake_call_t0 = time.monotonic()
-                                for _pin_try in range(2):
+                                bare_fallback_done = False
+                                max_pin_tries = min(len(location_sequence) + 1, 8) if location_rotation_active else 2
+                                for _pin_try in range(max_pin_tries):
                                     fake_call_t0 = time.monotonic()
                                     api_call_task = asyncio.create_task(
                                         current_client.aio.models.generate_content(
@@ -1898,12 +2037,24 @@ async def execute_unified_completion(
                                         sampler.add(extract_gemini_chunk_debug_dict(raw_gemini_response))
                                         break
                                     except Exception as e_pin:
+                                        rot_spec = _try_rotate_dead_pin_location(
+                                            active_express_loc, e_pin, ctx, target["key_record"], target["label"]
+                                        )
+                                        if rot_spec is not None:
+                                            current_client = rot_spec["client"]
+                                            model_to_call = rot_spec["model_to_call"]
+                                            active_express_loc = rot_spec["effective_location"]
+                                            fallback_model = rot_spec["fallback_model"]
+                                            fallback_client_factory = rot_spec["fallback_client_factory"]
+                                            _note_target_meta(target, location_override=active_express_loc)
+                                            continue
                                         if (
-                                            _pin_try == 0
+                                            not bare_fallback_done
                                             and fallback_model
                                             and model_to_call != fallback_model
                                             and is_location_pin_failure(e_pin)
                                         ):
+                                            bare_fallback_done = True
                                             _, pin_msg = extract_upstream_error(e_pin)
                                             print(f"↩️ [上游端点回退] [{target['label']}] 钉定路径 {model_to_call} 失败（{pin_msg[:600]}），"
                                                   f"立即退回默认路由 {fallback_model} 重试一次。")
@@ -1948,17 +2099,20 @@ async def execute_unified_completion(
                                 _raw_gen_chars = len(_msg0.get("content") or "")
                                 usage_info = _record_usage(raw_gemini_response, visible_chars=_raw_gen_chars)
                                 if usage_info["prompt_tokens"] or usage_info["completion_tokens"]:
-                                    _u_fake: Dict[str, Any] = {
-                                        "prompt_tokens": usage_info["prompt_tokens"],
-                                        "completion_tokens": usage_info["completion_tokens"],
-                                        "total_tokens": usage_info["total_tokens"],
-                                    }
-                                    if usage_info.get("cached_tokens", 0) > 0:
-                                        _u_fake["prompt_tokens_details"] = {"cached_tokens": usage_info["cached_tokens"]}
-                                    if usage_info["thoughts_tokens"] > 0:
-                                        _u_fake["completion_tokens_details"] = {"reasoning_tokens": usage_info["thoughts_tokens"]}
-                                    openai_response_dict["usage"] = _u_fake
-                                _prepend_prefill(openai_response_dict, prefill_text)
+                                    openai_response_dict["usage"] = _build_openai_usage_dict(
+                                        usage_info["prompt_tokens"],
+                                        usage_info["completion_tokens"],
+                                        usage_info["total_tokens"],
+                                        cached_tk=usage_info.get("cached_tokens", 0),
+                                        thoughts_tk=usage_info["thoughts_tokens"],
+                                        initial_prompt_tk=usage_info.get("initial_prompt_tokens", 0),
+                                    )
+                                _prepend_prefill(
+                                    openai_response_dict,
+                                    prefill_text,
+                                    cache_model=exp_req_obj.model,
+                                    allow_text_sig_cache=(not synth_tool_name),
+                                )
 
                                 _fin0 = _ch0.get("finish_reason") or "stop"
                                 _has_tc0 = bool(_msg0.get("tool_calls"))
@@ -2031,7 +2185,9 @@ async def execute_unified_completion(
                             emitted_finish_reason: bool = False
                             try:
                                 active_stream_cfg = gen_config_dict
-                                for _pin_try in range(4):
+                                bare_stream_fallback_done = False
+                                max_stream_pin_tries = min(len(location_sequence) + 3, 10) if location_rotation_active else 4
+                                for _pin_try in range(max_stream_pin_tries):
                                     stream_gen_obj = None
                                     received_any_stream_chunk = False
                                     suppress_dup_reasoning = emitted_reasoning_any
@@ -2059,6 +2215,8 @@ async def execute_unified_completion(
                                         last_finish_reason_str = "stop"
                                         last_stream_chunk_obj = None
                                         raw_p_max, raw_th_max, raw_out_max, raw_tool_p_max, raw_tot_max, raw_cached_max = 0, 0, 0, 0, 0, 0
+                                        raw_initial_p = 0
+                                        raw_first_hop_cached = 0
 
                                         stream_iter = stream_gen_obj.__aiter__()
                                         while True:
@@ -2078,8 +2236,9 @@ async def execute_unified_completion(
                                                 if _fr_val is not None:
                                                     _fr_nm = str(getattr(_fr_val, "name", _fr_val) or "").strip().upper()
                                                     if _fr_nm and not _fr_nm.endswith("UNSPECIFIED"):
-                                                        saw_upstream_finish_reason = True
                                                         raw_upstream_finish_reason = _fr_nm
+                                                        if _fr_nm != "CONTINUATION":
+                                                            saw_upstream_finish_reason = True
                                                         break
                                             _has_m_tok, _has_m_th = _chunk_has_model_token(
                                                 chunk_item_call, include_thoughts=tracker.include_thoughts
@@ -2091,6 +2250,9 @@ async def execute_unified_completion(
                                             sampler.add(extract_gemini_chunk_debug_dict(chunk_item_call))
                                             if getattr(chunk_item_call, "usage_metadata", None):
                                                 _up, _uth, _uout, _utp, _utot = _extract_raw_usage_fields(chunk_item_call)
+                                                _uinit = _extract_initial_prompt_tokens(chunk_item_call)
+                                                if _uinit > 0 and (raw_initial_p == 0 or _uinit < raw_initial_p):
+                                                    raw_initial_p = _uinit
                                                 if _up > raw_p_max:
                                                     raw_p_max = _up
                                                 if _uth > raw_th_max:
@@ -2104,6 +2266,8 @@ async def execute_unified_completion(
                                                 _ucached = _extract_cached_tokens(chunk_item_call)
                                                 if _ucached > raw_cached_max:
                                                     raw_cached_max = _ucached
+                                                if _up > 0 and (raw_initial_p == 0 or _up == raw_initial_p) and _ucached > raw_first_hop_cached:
+                                                    raw_first_hop_cached = _ucached
 
                                             pf = getattr(chunk_item_call, "prompt_feedback", None)
                                             if pf and getattr(pf, "block_reason", None) and not has_yielded_visible_body:
@@ -2325,7 +2489,12 @@ async def execute_unified_completion(
                                             raise err_empty_stream
 
                                         if has_yielded_output and not emitted_finish_reason:
-                                            _fin_reason = "tool_calls" if tool_indexer.has_tool_calls(0) else "stop"
+                                            if tool_indexer.has_tool_calls(0):
+                                                _fin_reason = "tool_calls"
+                                            elif raw_upstream_finish_reason == "CONTINUATION":
+                                                _fin_reason = "length"
+                                            else:
+                                                _fin_reason = "stop"
                                             if not saw_upstream_finish_reason and had_unclosed_synth_at_eof and not tool_indexer.has_synthetic_halted(0):
                                                 silent_eof_warning = True
                                             last_finish_reason_str = _fin_reason
@@ -2357,10 +2526,27 @@ async def execute_unified_completion(
                                                 yield f"data: {json.dumps(_sig_chunk, ensure_ascii=False)}\n\n"
 
                                         _ord_items, _ = tool_indexer.topology(0)
-                                        _gen_only_chars = sum(
-                                            len(it.get("text") or "") for it in _ord_items if it.get("kind") == "text"
+                                        _gen_only_text = "".join(
+                                            (it.get("text") or "") for it in _ord_items if it.get("kind") == "text"
                                         )
+                                        _gen_only_chars = len(_gen_only_text)
                                         _stream_chars = (len(prefill_text) if prefill_text else 0) + _gen_only_chars
+
+                                        if (
+                                            not tool_indexer.has_synthetic_hit(0)
+                                            and not tool_indexer.has_tool_calls(0)
+                                            and not tool_indexer._pending_images.get(0)
+                                            and "data:image/" not in _gen_only_text
+                                        ):
+                                            _g_cache = tool_indexer.build_google_extra(0)
+                                            _c_sig = _g_cache.get("thought_signature")
+                                            _c_part = _g_cache.get("thought_signature_part") or "text"
+                                            if _c_sig and _c_part in ("text", "signature_only"):
+                                                text_signature_store.put(exp_req_obj.model, _gen_only_text, _c_sig, _c_part)
+                                                if prefill_text:
+                                                    _delivered_txt = prefill_text + strip_prefill_overlap(prefill_text, _gen_only_text)
+                                                    if _delivered_txt != _gen_only_text:
+                                                        text_signature_store.put(exp_req_obj.model, _delivered_txt, _c_sig, _c_part)
 
                                         final_p_tk, final_th_tk, final_out_tk, final_t_tk = _reconcile_usage_counts(
                                             raw_p_max,
@@ -2374,21 +2560,26 @@ async def execute_unified_completion(
                                         final_cached_tk = min(final_p_tk, raw_cached_max) if final_p_tk > 0 else raw_cached_max
                                         if final_p_tk > 0 or final_comp_tk > 0:
                                             stats.add_tokens(final_p_tk, final_comp_tk, cached_tokens=final_cached_tk)
-                                            _c_note = f" (缓存命中: {final_cached_tk})" if final_cached_tk > 0 else ""
+                                            _s_notes = []
+                                            if 0 < raw_initial_p < final_p_tk:
+                                                _s_notes.append(f"真实上下文: {raw_initial_p} · Long Decode 分段计费")
+                                            if final_cached_tk > 0:
+                                                _s_notes.append(f"缓存命中: {final_cached_tk}")
+                                            _c_note = f" ({', '.join(_s_notes)})" if _s_notes else ""
                                             print(f"💰 [算力消耗统计] 输入: {final_p_tk}{_c_note} | 思考: {final_th_tk} | 正文: {final_out_tk} | 总计: {final_t_tk} Tokens")
                                         else:
                                             stats.add_success()
 
                                         if wants_usage(exp_req_obj):
-                                            _u_dict: Dict[str, Any] = {
-                                                "prompt_tokens": final_p_tk,
-                                                "completion_tokens": final_comp_tk,
-                                                "total_tokens": final_t_tk,
-                                            }
-                                            if final_cached_tk > 0:
-                                                _u_dict["prompt_tokens_details"] = {"cached_tokens": final_cached_tk}
-                                            if final_th_tk > 0:
-                                                _u_dict["completion_tokens_details"] = {"reasoning_tokens": final_th_tk}
+                                            _u_dict = _build_openai_usage_dict(
+                                                final_p_tk,
+                                                final_comp_tk,
+                                                final_t_tk,
+                                                cached_tk=final_cached_tk,
+                                                thoughts_tk=final_th_tk,
+                                                initial_prompt_tk=raw_initial_p,
+                                                initial_cached_tk=(raw_first_hop_cached if 0 < raw_initial_p < final_p_tk else None),
+                                            )
                                             yield make_usage_chunk(response_id_for_stream, exp_req_obj.model, _u_dict)
 
                                         yield "data: [DONE]\n\n"
@@ -2458,13 +2649,26 @@ async def execute_unified_completion(
                                             )
                                             active_stream_cfg = _stripped_s_cfg
                                             continue
+                                        if not has_yielded_visible_body:
+                                            rot_s_spec = _try_rotate_dead_pin_location(
+                                                active_express_loc, e_pin_stream, ctx, target["key_record"], target["label"]
+                                            )
+                                            if rot_s_spec is not None:
+                                                current_client = rot_s_spec["client"]
+                                                model_to_call = rot_s_spec["model_to_call"]
+                                                active_express_loc = rot_s_spec["effective_location"]
+                                                fallback_model = rot_s_spec["fallback_model"]
+                                                fallback_client_factory = rot_s_spec["fallback_client_factory"]
+                                                _note_target_meta(target, location_override=active_express_loc)
+                                                continue
                                         if (
-                                            _pin_try == 0
+                                            not bare_stream_fallback_done
                                             and not has_yielded_visible_body
                                             and fallback_model
                                             and model_to_call != fallback_model
                                             and is_location_pin_failure(e_pin_stream)
                                         ):
+                                            bare_stream_fallback_done = True
                                             _, pin_msg = extract_upstream_error(e_pin_stream)
                                             print(f"↩️ [上游端点回退] [{target['label']}] 钉定路径 {model_to_call} 失败（{pin_msg[:600]}），"
                                                   f"立即退回默认路由 {fallback_model} 重试一次。")
@@ -2658,7 +2862,11 @@ async def execute_unified_completion(
                                 return
                             stats.add_retry()
                             wait_target = _compute_smart_retry_wait(
-                                backoff_sec, target, next_target, err_retry_after
+                                backoff_sec,
+                                target,
+                                next_target,
+                                err_retry_after,
+                                is_retryable_err=is_retryable,
                             )
                             tracker.note_attempt_failure(target, err_code, wait_sec=wait_target)
                             print(
@@ -2749,7 +2957,10 @@ async def execute_unified_completion(
             # ---------- 2A. 当前轮次使用 Express Key ----------
             if target["channel"] == "express":
                 ctx, actual_prompt, _ = await _get_express_ctx(no_sandbox=sandbox_downgraded)
-                spec = express_upstream.build_key_call_spec(ctx, target["key_record"])
+                active_express_loc = _current_express_location()
+                spec = express_upstream.build_key_call_spec(
+                    ctx, target["key_record"], location_override=active_express_loc
+                )
                 current_client = spec["client"]
                 model_to_call = spec["model_to_call"]
                 fallback_model = spec["fallback_model"]
@@ -2766,7 +2977,9 @@ async def execute_unified_completion(
                     sampler = _RawSampler()
                     unary_cfg = strip_stream_fc_args_from_config(gen_config_dict)
                     ns_call_t0 = time.monotonic()
-                    for _pin_try in range(2):
+                    bare_ns_fallback_done = False
+                    max_ns_pin_tries = min(len(location_sequence) + 1, 8) if location_rotation_active else 2
+                    for _pin_try in range(max_ns_pin_tries):
                         ns_call_t0 = time.monotonic()
                         call_task = asyncio.create_task(
                             current_client.aio.models.generate_content(
@@ -2810,12 +3023,24 @@ async def execute_unified_completion(
                             tracker.finalize_cancelled(partial_output=False)
                             raise
                         except Exception as e_pin_call:
+                            rot_ns_spec = _try_rotate_dead_pin_location(
+                                active_express_loc, e_pin_call, ctx, target["key_record"], target["label"]
+                            )
+                            if rot_ns_spec is not None:
+                                current_client = rot_ns_spec["client"]
+                                model_to_call = rot_ns_spec["model_to_call"]
+                                active_express_loc = rot_ns_spec["effective_location"]
+                                fallback_model = rot_ns_spec["fallback_model"]
+                                fallback_client_factory = rot_ns_spec["fallback_client_factory"]
+                                _note_target_meta(target, location_override=active_express_loc)
+                                continue
                             if (
-                                _pin_try == 0
+                                not bare_ns_fallback_done
                                 and fallback_model
                                 and model_to_call != fallback_model
                                 and is_location_pin_failure(e_pin_call)
                             ):
+                                bare_ns_fallback_done = True
                                 _, pin_msg = extract_upstream_error(e_pin_call)
                                 print(f"↩️ [上游端点回退] [{target['label']}] 钉定路径 {model_to_call} 失败（{pin_msg[:600]}），"
                                       f"立即退回默认路由 {fallback_model} 重试一次。")
@@ -2860,18 +3085,20 @@ async def execute_unified_completion(
                     _ns_raw_gen_chars = len(_ns_msg0.get("content") or "")
                     usage_info_ns = _record_usage(response_obj_call, visible_chars=_ns_raw_gen_chars)
                     if "usage" in openai_response_content:
-                        openai_response_content["usage"]["prompt_tokens"] = usage_info_ns["prompt_tokens"]
-                        openai_response_content["usage"]["completion_tokens"] = usage_info_ns["completion_tokens"]
-                        openai_response_content["usage"]["total_tokens"] = usage_info_ns["total_tokens"]
-                        if usage_info_ns.get("cached_tokens", 0) > 0:
-                            openai_response_content["usage"]["prompt_tokens_details"] = {
-                                "cached_tokens": usage_info_ns["cached_tokens"]
-                            }
-                        if usage_info_ns["thoughts_tokens"] > 0:
-                            openai_response_content["usage"]["completion_tokens_details"] = {
-                                "reasoning_tokens": usage_info_ns["thoughts_tokens"]
-                            }
-                    _prepend_prefill(openai_response_content, prefill_text)
+                        openai_response_content["usage"] = _build_openai_usage_dict(
+                            usage_info_ns["prompt_tokens"],
+                            usage_info_ns["completion_tokens"],
+                            usage_info_ns["total_tokens"],
+                            cached_tk=usage_info_ns.get("cached_tokens", 0),
+                            thoughts_tk=usage_info_ns["thoughts_tokens"],
+                            initial_prompt_tk=usage_info_ns.get("initial_prompt_tokens", 0),
+                        )
+                    _prepend_prefill(
+                        openai_response_content,
+                        prefill_text,
+                        cache_model=exp_req_obj.model,
+                        allow_text_sig_cache=(not synth_tool_name),
+                    )
                     if app_state.get_setting("debug_outbound", False):
                         print(f"🔎 [Express 响应原始结构] {sampler.dump()}")
                     _ns_fin0 = _ns_ch0.get("finish_reason") or "stop"
@@ -2998,7 +3225,11 @@ async def execute_unified_completion(
                     )
                 stats.add_retry()
                 wait_target = _compute_smart_retry_wait(
-                    backoff_sec, target, next_target, err_retry_after
+                    backoff_sec,
+                    target,
+                    next_target,
+                    err_retry_after,
+                    is_retryable_err=is_retryable,
                 )
                 tracker.note_attempt_failure(target, err_code, wait_sec=wait_target)
                 print(

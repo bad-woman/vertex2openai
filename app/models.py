@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PrivateAttr
 from typing import Any, Literal
 
 # Define data models
@@ -39,6 +39,7 @@ class OpenAIMessage(BaseModel):
     # Google documents this OpenAI-compatible extension as the primary carrier
     # for thought signatures on messages and individual tool calls.
     extra_content: dict[str, Any] | None = None
+    _is_prefill_stub: bool = PrivateAttr(default=False)
 
     model_config = ConfigDict(extra='allow')
 

@@ -88,6 +88,8 @@ DEFAULT_SETTINGS = {
     "safety_score": SAFETY_SCORE,
     "debug_outbound": False,
     "express_location": "global",
+    "express_location_fallback_enabled": False,
+    "express_location_fallbacks": [],
     "resumable_enabled": True,
     "resumable_ttl_seconds": 1800,
     "resumable_max_streams": 200,
