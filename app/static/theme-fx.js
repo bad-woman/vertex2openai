@@ -6,12 +6,12 @@
   "use strict";
 
   const THEMES = [
-    { id: "sky-day", name: "晴空汽水", short: "晴空", mode: "day", swatch: "swatch-sky-day", vt: "ripple", themeColor: "#dbf4ff", desc: "盛夏波子海岸" },
-    { id: "paper-day", name: "宣纸茶寮", short: "茶寮", mode: "day", swatch: "swatch-paper-day", vt: "scroll", themeColor: "#ece2d0", desc: "宋韵文房茶席" },
-    { id: "pop-day", name: "潮玩波普", short: "波普", mode: "day", swatch: "swatch-pop-day", vt: "slash", themeColor: "#fff5cc", desc: "孔版漫画海报" },
-    { id: "star-night", name: "极夜星图", short: "星图", mode: "night", swatch: "swatch-star-night", vt: "ripple", themeColor: "#060c18", desc: "古典极夜天文" },
-    { id: "lacquer-night", name: "黑漆绯金", short: "绯金", mode: "night", swatch: "swatch-lacquer-night", vt: "scroll", themeColor: "#0e080b", desc: "大漆描金华匣" },
-    { id: "vinyl-night", name: "午夜黑胶", short: "黑胶", mode: "night", swatch: "swatch-vinyl-night", vt: "iris", themeColor: "#0f0d0b", desc: "复古胆机酒廊" }
+    { id: "sky-day", name: "晴空汽水", short: "晴空", mode: "day", eyecare: false, swatch: "swatch-sky-day", vt: "ripple", themeColor: "#dff3ff", shortDesc: "透亮玻璃", desc: "盛夏晴空玻璃汽水" },
+    { id: "paper-day", name: "宣纸茶寮", short: "茶寮", mode: "day", eyecare: true, swatch: "swatch-paper-day", vt: "scroll", themeColor: "#e6dfd0", shortDesc: "茶纸低眩", desc: "宋韵宣纸 · 白天护眼" },
+    { id: "pop-day", name: "潮玩波普", short: "波普", mode: "day", eyecare: false, swatch: "swatch-pop-day", vt: "slash", themeColor: "#fff5ce", shortDesc: "印刷撞色", desc: "孔版印刷潮玩海报" },
+    { id: "star-night", name: "极夜星图", short: "星图", mode: "night", eyecare: false, swatch: "swatch-star-night", vt: "ripple", themeColor: "#060c18", shortDesc: "精密星盘", desc: "极夜寒空天文星图" },
+    { id: "lacquer-night", name: "黑漆绯金", short: "绯金", mode: "night", eyecare: false, swatch: "swatch-lacquer-night", vt: "scroll", themeColor: "#10090c", shortDesc: "大漆嵌金", desc: "中式大漆海棠嵌金" },
+    { id: "vinyl-night", name: "午夜黑胶", short: "黑胶", mode: "night", eyecare: true, swatch: "swatch-vinyl-night", vt: "iris", themeColor: "#171411", shortDesc: "低蓝黑胶", desc: "低蓝光黑胶 · 黑夜护眼" }
   ];
 
   const LEGACY_MAP = {
@@ -547,7 +547,7 @@
           <g transform="translate(806 84)">
             <circle r="62" stroke="#c8dcf4" stroke-opacity="0.38" stroke-width="1.4" stroke-dasharray="2 5"/>
             <ellipse rx="84" ry="26" transform="rotate(-24)" stroke="#5cc4ff" stroke-opacity="0.52" stroke-width="1.4"/>
-            <ellipse rx="84" ry="26" transform="rotate(24)" stroke="#a5b4fc" stroke-opacity="0.46" stroke-width="1.4"/>
+            <ellipse rx="84" ry="26" transform="rotate(24)" stroke="#38bdf8" stroke-opacity="0.46" stroke-width="1.4"/>
             <circle r="10" fill="#091326" stroke="#e2eeff" stroke-width="1.6"/>
           </g>
         </svg>`;
@@ -927,17 +927,17 @@
         <svg class="fx-bg-svg fx-world-mid" viewBox="0 0 800 900" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
           <defs>
             <radialGradient id="tfx_stMid1" cx="0.72" cy="0.32" r="0.48"><stop offset="0%" stop-color="#56ccf2" stop-opacity="0.24"/><stop offset="100%" stop-color="#56ccf2" stop-opacity="0"/></radialGradient>
-            <radialGradient id="tfx_stMid2" cx="0.24" cy="0.72" r="0.48"><stop offset="0%" stop-color="#6366f1" stop-opacity="0.24"/><stop offset="100%" stop-color="#6366f1" stop-opacity="0"/></radialGradient>
+            <radialGradient id="tfx_stMid2" cx="0.24" cy="0.72" r="0.48"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.18"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
           </defs>
           <rect width="800" height="900" fill="url(#tfx_stMid1)"/>
           <rect width="800" height="900" fill="url(#tfx_stMid2)"/>
           <circle cx="400" cy="450" r="245" stroke="#56ccf2" stroke-opacity="0.18" stroke-width="1.2" stroke-dasharray="3 7"/>
-          <ellipse cx="400" cy="450" rx="340" ry="145" transform="rotate(-22 400 450)" stroke="#a5b4fc" stroke-opacity="0.18" stroke-width="1.1"/>
+          <ellipse cx="400" cy="450" rx="340" ry="145" transform="rotate(-22 400 450)" stroke="#94b8e6" stroke-opacity="0.18" stroke-width="1.1"/>
           <!-- Big Dipper (北斗七星) ladle constellation centered within visible band -->
           <g stroke="#7dd3fc" stroke-opacity="0.42" stroke-width="1.3">
             <polyline points="236,610 296,574 358,566 416,536 426,472 518,452 536,512 416,536" stroke-dasharray="3 4"/>
             <circle cx="236" cy="610" r="3.4" fill="#e2eeff"/><circle cx="296" cy="574" r="3" fill="#56ccf2"/>
-            <circle cx="358" cy="566" r="3.4" fill="#e2eeff"/><circle cx="416" cy="536" r="3" fill="#a5b4fc"/>
+            <circle cx="358" cy="566" r="3.4" fill="#e2eeff"/><circle cx="416" cy="536" r="3" fill="#5eead4"/>
             <circle cx="426" cy="472" r="3.6" fill="#e2eeff"/><circle cx="518" cy="452" r="4" fill="#56ccf2"/>
             <circle cx="536" cy="512" r="3" fill="#7dd3fc"/>
           </g>
@@ -1233,17 +1233,175 @@
     spawnThemeSwitchBurst(x, y, id);
   }
 
-  function renderThemePickerHtml(currentTheme) {
+  /* ── Stitch v2 Art-Directed Animated Hero Stage Banners (Pure Offline SVG + CSS Motion) ── */
+  function buildHeroStageSvg(th, tabKey) {
+    const theme = normalizeTheme(th);
+    if (theme === "sky-day") {
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <defs>
+          <radialGradient id="hs_sky_b1" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+            <stop offset="55%" stop-color="#7dd3fc" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#0284c7" stop-opacity="0.10"/>
+          </radialGradient>
+        </defs>
+        <path d="M260 148 Q380 108 500 132 T640 116 V160 H260 Z" fill="#0ea5e9" fill-opacity="0.06"/>
+        <g class="hero-bubble hero-bubble-a">
+          <circle cx="566" cy="66" r="34" fill="url(#hs_sky_b1)" stroke="#ffffff" stroke-opacity="0.88" stroke-width="1.6"/>
+          <path d="M544 50 C550 38, 566 36, 576 42" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.9"/>
+        </g>
+        <g class="hero-bubble hero-bubble-b">
+          <circle cx="496" cy="108" r="20" fill="url(#hs_sky_b1)" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.4"/>
+          <circle cx="490" cy="100" r="3.2" fill="#ffffff" opacity="0.92"/>
+        </g>
+        <g class="hero-bubble hero-bubble-c">
+          <circle cx="536" cy="126" r="11" fill="url(#hs_sky_b1)" stroke="#ffffff" stroke-opacity="0.78" stroke-width="1.2"/>
+          <circle cx="606" cy="112" r="14" fill="url(#hs_sky_b1)" stroke="#10b981" stroke-opacity="0.30" stroke-width="1.2"/>
+        </g>
+      </svg>`;
+    }
+    if (theme === "paper-day") {
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <g class="hero-mist">
+          <path d="M320 142 Q395 86 468 118 T602 92 L640 118 V160 H320 Z" fill="#2a6652" fill-opacity="0.07"/>
+          <path d="M372 152 Q458 106 534 128 T640 104 V160 H372 Z" fill="#7c6d58" fill-opacity="0.08"/>
+        </g>
+        <!-- Graceful single Song-dynasty sparse ink bamboo branch along upper-right margin -->
+        <g stroke="#2a6652" stroke-linecap="round">
+          <path d="M618 148 Q588 94 558 18" stroke-opacity="0.34" stroke-width="2.1"/>
+          <path d="M582 78 Q554 62 536 42" stroke-opacity="0.28" stroke-width="1.4"/>
+          <path d="M536 42 C522 39, 512 46, 504 54 C518 52, 528 49, 536 42 Z" fill="#2a6652" fill-opacity="0.22" stroke="none"/>
+          <path d="M546 52 C532 58, 524 68, 518 76 C530 70, 539 62, 546 52 Z" fill="#2a6652" fill-opacity="0.18" stroke="none"/>
+          <path d="M598 106 Q618 90 632 76" stroke-opacity="0.24" stroke-width="1.3"/>
+        </g>
+      </svg>`;
+    }
+    if (theme === "pop-day") {
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <defs>
+          <pattern id="hs_pop_dots" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(24)">
+            <circle cx="4" cy="4" r="2.2" fill="#2450e3" fill-opacity="0.22"/>
+            <circle cx="10" cy="10" r="1.4" fill="#ff476c" fill-opacity="0.22"/>
+          </pattern>
+        </defs>
+        <polygon points="440,0 640,0 640,160 388,160" fill="url(#hs_pop_dots)"/>
+        <path d="M388 160 L440 0" stroke="#1a1726" stroke-width="2" stroke-dasharray="6 5" opacity="0.35"/>
+        <rect x="526" y="20" width="90" height="24" rx="4" transform="rotate(-4 571 32)" fill="#ffd43b" stroke="#1a1726" stroke-width="2"/>
+        <text x="571" y="36" text-anchor="middle" font-family="monospace" font-size="11" font-weight="800" fill="#1a1726">${tabKey === "channel" ? "通道 · 池" : tabKey === "params" ? "参数 · 域" : tabKey === "logs" ? "终端 · 流" : "概览 · 脉"}</text>
+      </svg>`;
+    }
+    if (theme === "star-night") {
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <circle cx="545" cy="96" r="108" stroke="#94b8e6" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="3 6"/>
+        <ellipse cx="520" cy="84" rx="154" ry="44" transform="rotate(-14 520 84)" stroke="#56ccf2" stroke-opacity="0.24" stroke-width="1"/>
+        <polyline points="424,108 468,72 518,86 566,44 612,58" stroke="#56ccf2" stroke-opacity="0.52" stroke-width="1.3"/>
+        <g class="hero-star-twinkle">
+          <circle cx="424" cy="108" r="2.2" fill="#94b8e6"/>
+          <circle cx="468" cy="72" r="2.8" fill="#56ccf2"/>
+          <circle cx="518" cy="86" r="2.2" fill="#e8f1ff"/>
+          <circle cx="566" cy="44" r="3.2" fill="#5eead4"/>
+          <circle cx="612" cy="58" r="2.2" fill="#56ccf2"/>
+        </g>
+        <text x="622" y="24" text-anchor="end" font-family="monospace" font-size="10" font-weight="600" fill="#839cbd" opacity="0.82">68°21'N · 极夜遥测</text>
+      </svg>`;
+    }
+    if (theme === "lacquer-night") {
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <!-- Authentic Chinese filigree cloud-scroll & begonia lattice medallion -->
+        <g transform="translate(566 80)" class="hero-gold-shimmer">
+          <circle r="48" stroke="#d4af70" stroke-opacity="0.34" stroke-width="1.2" stroke-dasharray="4 4"/>
+          <path d="M0 -34 C12 -34, 18 -24, 20 -14 C30 -12, 40 -6, 40 0 C40 6, 30 12, 20 14 C18 24, 12 34, 0 34 C-12 34, -18 24, -20 14 C-30 12, -40 6, -40 0 C-40 -6, -30 -12, -20 -14 C-18 -24, -12 -34, 0 -34 Z" fill="#d85d87" fill-opacity="0.14" stroke="#f2d59b" stroke-opacity="0.58" stroke-width="1.3"/>
+          <polygon points="0,-16 16,0 0,16 -16,0" stroke="#d4af70" stroke-opacity="0.65" stroke-width="1.1"/>
+          <circle r="4.5" fill="#d85d87" stroke="#f2d59b" stroke-width="1"/>
+        </g>
+        <path d="M404 106 C432 82, 468 82, 488 102 C504 88, 524 94, 530 108" stroke="#d4af70" stroke-opacity="0.38" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (theme === "vinyl-night") {
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <defs>
+          <radialGradient id="hs_vn_sheen" cx="38%" cy="35%" r="65%">
+            <stop offset="0%" stop-color="#cca059" stop-opacity="0.24"/>
+            <stop offset="55%" stop-color="#14110e" stop-opacity="0.92"/>
+            <stop offset="100%" stop-color="#171411" stop-opacity="0.98"/>
+          </radialGradient>
+        </defs>
+        <!-- Cropped rotating matte-black vinyl platter peeking from right edge -->
+        <g transform="translate(572 82)">
+          <g class="hero-vinyl-platter">
+            <circle r="70" fill="url(#hs_vn_sheen)" stroke="#cca059" stroke-opacity="0.45" stroke-width="1.4"/>
+            <circle r="58" stroke="#ddd5c7" stroke-opacity="0.14" stroke-width="1"/>
+            <circle r="48" stroke="#cca059" stroke-opacity="0.22" stroke-width="0.9" stroke-dasharray="16 6"/>
+            <circle r="38" stroke="#ddd5c7" stroke-opacity="0.14" stroke-width="0.9"/>
+            <circle r="28" stroke="#cca059" stroke-opacity="0.24" stroke-width="0.9"/>
+            <circle r="19" fill="#cca059" fill-opacity="0.28" stroke="#cca059" stroke-width="1.3"/>
+            <circle r="4.5" fill="#14110e" stroke="#ddd5c7" stroke-width="1.1"/>
+            <line x1="-64" y1="0" x2="-22" y2="0" stroke="#cca059" stroke-opacity="0.28" stroke-width="1.2"/>
+          </g>
+        </g>
+        <!-- Tonearm silhouette -->
+        <circle cx="614" cy="24" r="7" fill="#211d19" stroke="#cca059" stroke-width="1.3"/>
+        <path d="M611 30 L588 76 L578 86" stroke="#ddd5c7" stroke-opacity="0.72" stroke-width="2" stroke-linecap="round"/>
+      </svg>`;
+    }
+    return "";
+  }
+
+  function renderHeroStages(id) {
+    if (typeof document === "undefined") return;
+    const th = normalizeTheme(id);
+    const nodes = document.querySelectorAll(".page-hero-art");
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      const tabKey = el.getAttribute("data-hero-tab") || "overview";
+      el.innerHTML = buildHeroStageSvg(th, tabKey);
+    }
+  }
+
+  function renderThemePickerHtml(currentTheme, opts) {
     const cur = normalizeTheme(currentTheme);
+    const layout = (opts && opts.layout) ? opts.layout : "sidebar";
+    const dayIcon = `<svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`;
+    const nightIcon = `<svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+
+    if (layout === "sheet") {
+      const card3 = (t) => {
+        const active = t.id === cur;
+        const ec = t.eyecare ? `<span class="eyecare-badge">护眼</span>` : "";
+        const ck = active
+          ? `<span class="theme-card-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>`
+          : "";
+        return `
+          <button type="button" class="theme-card-3 ${active ? "active" : ""}" aria-pressed="${active ? "true" : "false"}" title="${t.name}（${t.desc}）" onclick="setTheme('${t.id}', event)">
+            ${ck}
+            <span class="swatch swatch-lg ${t.swatch}" aria-hidden="true"></span>
+            <span class="theme-card-title-row">
+              <span class="theme-card-name">${t.name}</span>
+            </span>
+            <span class="theme-card-meta-row">${ec}<span class="theme-card-sub">${t.shortDesc}</span></span>
+          </button>`;
+      };
+      const dayRow = THEMES.filter((t) => t.mode === "day").map(card3).join("");
+      const nightRow = THEMES.filter((t) => t.mode === "night").map(card3).join("");
+      return `
+        <div class="theme-group">
+          <div class="theme-group-head">${dayIcon}<span>日间主题</span></div>
+          <div class="theme-row-3">${dayRow}</div>
+        </div>
+        <div class="theme-group">
+          <div class="theme-group-head">${nightIcon}<span>夜间主题</span></div>
+          <div class="theme-row-3">${nightRow}</div>
+        </div>`;
+    }
+
     const chip = (t) => `
       <button type="button" class="theme-chip ${t.id === cur ? "active" : ""}" aria-pressed="${t.id === cur ? "true" : "false"}" title="${t.name}（${t.desc}）" onclick="setTheme('${t.id}', event)">
         <span class="swatch ${t.swatch}" aria-hidden="true"></span>
         <span class="truncate">${t.name}</span>
+        ${t.eyecare ? '<span class="eyecare-badge-sm">护眼</span>' : ""}
       </button>`;
     const dayChips = THEMES.filter((t) => t.mode === "day").map(chip).join("");
     const nightChips = THEMES.filter((t) => t.mode === "night").map(chip).join("");
-    const dayIcon = `<svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`;
-    const nightIcon = `<svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
     return `
       <div class="theme-col">
         <div class="theme-col-head">${dayIcon}<span>白天</span></div>
@@ -1268,6 +1426,7 @@
     isFxPaused,
     applyFxPaused,
     renderThemeFx,
+    renderHeroStages,
     setSceneTab,
     renderThemePickerHtml,
     spawnThemeSwitchBurst,

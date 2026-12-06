@@ -20,7 +20,7 @@ from message_processing import (
     apply_console_injection,
     DEFAULT_IMAGE_PREFILL_NUDGE,
 )
-from http_options import get_http_options
+from http_options import get_http_options, should_use_priority_paygo
 import model_capabilities as mc
 from runtime_state import app_state
 import config as app_config
@@ -108,12 +108,14 @@ _CLIENT_CACHE_MAX = 64
 def _client_cache_key(api_key: str, http_options: Any = None) -> tuple:
     base_url = getattr(http_options, "base_url", None) or app_config.VERTEX_BASE_URL or ""
     timeout = getattr(http_options, "timeout", None) or 0
+    headers = tuple(sorted((str(k), str(v)) for k, v in (getattr(http_options, "headers", None) or {}).items()))
     return (
         api_key,
         str(base_url),
         int(timeout) if isinstance(timeout, (int, float)) else 0,
         str(app_config.PROXY_URL or ""),
         str(app_config.SSL_CERT_FILE or ""),
+        headers,
     )
 
 
@@ -167,11 +169,16 @@ def _log_resolved_endpoint(client: Any) -> None:
 
 
 def resolve_express_model_path(base_model_name: str, settings: dict,
-                               key_project_id: str = "") -> str:
+                               key_project_id: str = "",
+                               *,
+                               location_override: Optional[str] = None) -> str:
     if base_model_name.startswith(("projects/", "publishers/", "models/")):
         return base_model_name
 
-    location = str(settings.get("express_location", "") or "").strip()
+    if location_override is not None:
+        location = str(location_override or "").strip()
+    else:
+        location = str(settings.get("express_location", "") or "").strip()
     if not location:
         return base_model_name
 
@@ -327,16 +334,31 @@ class ExpressSDKUpstream(BaseUpstream):
             "synthetic_tool_name": sandbox_spec.emit_tool_name if sandbox_spec.enabled else "",
         }, None
 
-    def build_key_call_spec(self, ctx: dict, key_record: dict) -> dict:
+    def build_key_call_spec(
+        self,
+        ctx: dict,
+        key_record: dict,
+        *,
+        location_override: Optional[str] = None,
+    ) -> dict:
         """为当前选中的 Express Key 构建专属 Client 与绑定了其 Project ID 的模型路径。"""
         express_api_key = key_record["key"]
         base_model_name = ctx["base_model_name"]
-        model_to_call = resolve_express_model_path(
-            base_model_name, ctx["inj_settings"], key_project_id=key_record.get("project_id", "")
+        effective_location = (
+            str(location_override or "").strip()
+            if location_override is not None
+            else str(ctx["inj_settings"].get("express_location", "") or "").strip()
         )
+        model_to_call = resolve_express_model_path(
+            base_model_name,
+            ctx["inj_settings"],
+            key_project_id=key_record.get("project_id", ""),
+            location_override=location_override,
+        )
+        priority_paygo = should_use_priority_paygo(model_to_call)
         client_to_use = create_express_genai_client(
             api_key=express_api_key,
-            http_options=get_http_options(),
+            http_options=get_http_options(priority_paygo=priority_paygo),
         )
         _log_resolved_endpoint(client_to_use)
         if model_to_call != base_model_name:
@@ -345,11 +367,12 @@ class ExpressSDKUpstream(BaseUpstream):
         return {
             "client": client_to_use,
             "model_to_call": model_to_call,
+            "effective_location": effective_location,
             "fallback_model": (base_model_name if model_to_call != base_model_name else None),
             "fallback_client_factory": (
                 lambda: create_express_genai_client(
                     api_key=express_api_key,
-                    http_options=get_http_options(),
+                    http_options=get_http_options(priority_paygo=False),
                 )
             ),
         }

@@ -1,4 +1,5 @@
 import base64
+import mimetypes
 import re
 import json
 import time
@@ -11,6 +12,7 @@ from runtime_state import app_state
 from signature_store import (
     signature_store,
     image_signature_store,
+    text_signature_store,
     SKIP_VALIDATOR_SENTINEL,
     SignatureRecord,
     SignatureState,
@@ -199,22 +201,32 @@ def ordinary_parts_from_extra(value: Any) -> Optional[List[types.Part]]:
 def build_tool_call_id(fc: Any, part: Any,
                        missing_state: SignatureState = SignatureState.UNKNOWN) -> str:
     """Return a short OpenAI call id and cache signed/unsigned topology fallback."""
-    real_id = getattr(fc, "id", None) or ""
-    if not isinstance(real_id, str):
-        real_id = str(real_id)
-    if not real_id:
-        real_id = "call_" + uuid.uuid4().hex[:16]
+    raw_id = getattr(fc, "id", None) or ""
+    if not isinstance(raw_id, str):
+        raw_id = str(raw_id)
+    has_upstream_id = bool(raw_id.strip())
+    real_id = raw_id.strip() if has_upstream_id else ("call_" + uuid.uuid4().hex[:16])
 
     sig = _signature_bytes(part, fc)
     if sig:
-        signature_store.put_record(real_id, SignatureRecord(SignatureState.SIGNED, sig))
+        signature_store.put_record(
+            real_id, SignatureRecord(SignatureState.SIGNED, sig, upstream_id=has_upstream_id)
+        )
     elif missing_state is SignatureState.UNSIGNED_FOLLOWER:
-        signature_store.put_unsigned_follower(real_id)
+        signature_store.put_unsigned_follower(real_id, upstream_id=has_upstream_id)
     elif missing_state is SignatureState.NO_THOUGHT:
-        signature_store.put_no_thought(real_id)
+        signature_store.put_no_thought(real_id, upstream_id=has_upstream_id)
     else:
-        signature_store.put_unknown(real_id)
+        signature_store.put_unknown(real_id, upstream_id=has_upstream_id)
     return real_id
+
+
+def _should_emit_tool_id(tool_call_id: str) -> bool:
+    """仅当 ID 为上游签发（任意前缀，通过缓存识别）或官方 function-call- 前缀时透传给 Vertex AI，
+    确保 FunctionCall 与 FunctionResponse 严格对称，且不向下游未发 ID 的旧轮次注入本地伪造 ID。"""
+    if not tool_call_id:
+        return False
+    return tool_call_id.startswith("function-call-") or signature_store.is_upstream_id(tool_call_id)
 
 
 def resolve_tool_call_signature(tool_call_id: str,
@@ -316,10 +328,190 @@ def _extract_markdown_images_to_parts(
     return parts, remaining_text
 
 
-def _extract_tool_response_payload(content: Any, *, extract_media: bool = False) -> Tuple[Dict[str, Any], List[Tuple[bytes, str]]]:
-    """把 OpenAI role='tool' 内容安全归一为 (function_response 字典, 可选多模态图片列表 [(bytes, mime)])。
+_MIME_BY_EXT: Dict[str, str] = {
+    # Microsoft Office & OpenDocument（Gemini 4 原生支持）
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    ".doc": "application/msword",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xls": "application/vnd.ms-excel",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+    # 通用文档与文本
+    ".pdf": "application/pdf",
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".json": "application/json",
+    ".xml": "application/xml",
+    ".rtf": "application/rtf",
+    # 图像
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    # 音频
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+    ".m4a": "audio/mp4",
+    ".opus": "audio/opus",
+    # 视频
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".mpeg": "video/mpeg",
+    ".mpg": "video/mpeg",
+    ".avi": "video/x-msvideo",
+    ".wmv": "video/x-ms-wmv",
+    ".webm": "video/webm",
+    ".flv": "video/x-flv",
+    ".3gp": "video/3gpp",
+}
+
+_AUDIO_MIME_BY_FORMAT: Dict[str, str] = {
+    "wav": "audio/wav",
+    "mp3": "audio/mpeg",
+    "mpeg": "audio/mpeg",
+    "ogg": "audio/ogg",
+    "flac": "audio/flac",
+    "aac": "audio/aac",
+    "m4a": "audio/mp4",
+    "mp4": "audio/mp4",
+    "opus": "audio/opus",
+    "webm": "audio/webm",
+    "pcm16": "audio/pcm",
+    "pcm": "audio/pcm",
+}
+
+
+def _infer_mime_type(filename: str = "", explicit_mime: str = "") -> str:
+    m = (explicit_mime or "").split(";")[0].strip().lower()
+    if m and "/" in m:
+        return m
+    fn = (filename or "").strip().lower()
+    if "." in fn:
+        ext = "." + fn.rsplit(".", 1)[-1]
+        if ext in _MIME_BY_EXT:
+            return _MIME_BY_EXT[ext]
+        guessed, _ = mimetypes.guess_type(fn)
+        if guessed:
+            return guessed
+    return "application/octet-stream"
+
+
+def _decode_data_uri_or_b64(
+    raw: str,
+    *,
+    filename: str = "",
+    explicit_mime: str = "",
+) -> Optional[Tuple[bytes, str]]:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    if s.startswith("data:"):
+        m = re.match(r"data:([^;]+);base64,(.+)", s, re.DOTALL)
+        if not m:
+            return None
+        mime = m.group(1).split(";")[0].strip().lower() or _infer_mime_type(filename, explicit_mime)
+        try:
+            return base64.b64decode(m.group(2)), mime
+        except Exception:
+            return None
+    try:
+        raw_bytes = base64.b64decode(s)
+        return raw_bytes, _infer_mime_type(filename, explicit_mime)
+    except Exception:
+        return None
+
+
+def _extract_openai_media_part(
+    part_item: Dict[str, Any],
+    *,
+    for_model_role: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """解析 OpenAI content part 中的 file（PDF/Office/ODF/音视频等）与 input_audio 为统一媒体描述。
+    返回:
+      - {"kind": "inline", "data": bytes, "mime_type": str, "display_name": str}
+      - {"kind": "uri", "file_uri": str, "mime_type": str, "display_name": str}
+    """
+    if not isinstance(part_item, dict):
+        return None
+    ptype = str(part_item.get("type") or "").strip().lower()
+
+    if ptype == "input_audio":
+        audio_obj = part_item.get("input_audio")
+        if not isinstance(audio_obj, dict):
+            return None
+        b64_data = str(audio_obj.get("data") or "").strip()
+        fmt = str(audio_obj.get("format") or "wav").strip().lower()
+        if not b64_data:
+            return None
+        mime = _AUDIO_MIME_BY_FORMAT.get(fmt) or _infer_mime_type(f"audio.{fmt}")
+        decoded = _decode_data_uri_or_b64(b64_data, explicit_mime=mime)
+        if not decoded:
+            return None
+        raw_b, res_mime = decoded
+        return {"kind": "inline", "data": raw_b, "mime_type": res_mime, "display_name": ""}
+
+    if ptype in ("file", "document"):
+        fobj = part_item.get("file") if isinstance(part_item.get("file"), dict) else part_item
+        filename = str(fobj.get("filename") or fobj.get("name") or part_item.get("filename") or "").strip()
+        explicit_mime = str(fobj.get("mime_type") or fobj.get("mimeType") or part_item.get("mime_type") or "").strip()
+        file_url = str(
+            fobj.get("file_url") or fobj.get("file_uri") or fobj.get("fileUri") or fobj.get("url") or ""
+        ).strip()
+        file_data = str(
+            fobj.get("file_data") or fobj.get("data") or part_item.get("file_data") or ""
+        ).strip()
+
+        if file_url.startswith("gs://"):
+            return {
+                "kind": "uri",
+                "file_uri": file_url,
+                "mime_type": _infer_mime_type(filename or file_url, explicit_mime),
+                "display_name": filename,
+            }
+
+        raw_src = file_data or (file_url if file_url.startswith("data:") else "")
+        if raw_src:
+            decoded = _decode_data_uri_or_b64(raw_src, filename=filename, explicit_mime=explicit_mime)
+            if not decoded:
+                return None
+            raw_b, mime = decoded
+            if mime.startswith("image/") and not for_model_role:
+                raw_b, mime = optimize_image_bytes(raw_b, mime)
+            return {"kind": "inline", "data": raw_b, "mime_type": mime, "display_name": filename}
+
+        if file_url.startswith(("http://", "https://")):
+            fetched = fetch_remote_image(file_url)
+            if fetched:
+                raw_b, mime = fetched
+                if mime.startswith("image/") and not for_model_role:
+                    raw_b, mime = optimize_image_bytes(raw_b, mime)
+                return {"kind": "inline", "data": raw_b, "mime_type": mime, "display_name": filename}
+        return None
+
+    return None
+
+
+def _extract_tool_response_payload(
+    content: Any, *, extract_media: bool = False
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """把 OpenAI role='tool' 内容安全归一为 (function_response 字典, 可选多模态附件列表)。
+    支持图片、PDF、Office/OpenDocument 文档（.docx/.pptx/.xlsx/.odt/.odp/.ods）与音频，
     自动解包 Pydantic ContentPartText / ContentPartImage，彻底杜绝 Python repr 泄漏给上游。"""
-    media_items: List[Tuple[bytes, str]] = []
+    media_items: List[Dict[str, Any]] = []
     if content is None:
         return {"result": ""}, media_items
 
@@ -342,21 +534,36 @@ def _extract_tool_response_payload(content: Any, *, extract_media: bool = False)
                     url = img_obj.get("url", "") if isinstance(img_obj, dict) else (getattr(img_obj, "url", "") or "")
                     if extract_media and isinstance(url, str) and url:
                         if url.startswith("data:"):
-                            m = re.match(r"data:([^;]+);base64,(.+)", url, re.DOTALL)
-                            if m:
-                                try:
-                                    raw_b = base64.b64decode(m.group(2))
-                                    opt_b, opt_m = optimize_image_bytes(raw_b, m.group(1))
-                                    media_items.append((opt_b, opt_m))
-                                except Exception:
-                                    pass
+                            decoded = _decode_data_uri_or_b64(url)
+                            if decoded:
+                                raw_b, mime = decoded
+                                if mime.startswith("image/"):
+                                    raw_b, mime = optimize_image_bytes(raw_b, mime)
+                                media_items.append(
+                                    {"kind": "inline", "data": raw_b, "mime_type": mime, "display_name": ""}
+                                )
+                        elif url.startswith("gs://"):
+                            media_items.append(
+                                {"kind": "uri", "file_uri": url, "mime_type": _infer_mime_type(url), "display_name": ""}
+                            )
                         elif url.startswith(("http://", "https://")):
                             fetched = fetch_remote_image(url)
                             if fetched:
                                 opt_b, opt_m = optimize_image_bytes(*fetched)
-                                media_items.append((opt_b, opt_m))
+                                media_items.append(
+                                    {"kind": "inline", "data": opt_b, "mime_type": opt_m, "display_name": ""}
+                                )
                     else:
                         text_chunks.append("[工具返回图片]")
+                elif t in ("file", "document", "input_audio"):
+                    if extract_media:
+                        parsed_media = _extract_openai_media_part(norm, for_model_role=False)
+                        if parsed_media:
+                            media_items.append(parsed_media)
+                        else:
+                            text_chunks.append("[工具返回文件]")
+                    else:
+                        text_chunks.append("[工具返回文件]")
                 else:
                     raw_dicts.append(norm)
             else:
@@ -730,6 +937,7 @@ def apply_prefill_compat(
 
     prefix_msgs = list(messages[:start_idx])
     merged_assistant_msg = OpenAIMessage(role="assistant", content=prefill)
+    merged_assistant_msg._is_prefill_stub = True
 
     if mode == "minimal":
         new_msgs = prefix_msgs + trailing_system_msgs + [merged_assistant_msg]
@@ -1705,18 +1913,30 @@ def create_gemini_prompt(
                 )
 
                 func_resp_kwargs = {"name": function_name, "response": tool_output_data}
-                if real_tool_id and real_tool_id.startswith("function-call-"):
+                if _should_emit_tool_id(real_tool_id):
                     func_resp_kwargs["id"] = real_tool_id
 
                 fr_parts = []
-                if fr_media_items and hasattr(types, "FunctionResponsePart") and hasattr(types, "FunctionResponseBlob"):
-                    for m_bytes, m_mime in fr_media_items:
+                if fr_media_items and hasattr(types, "FunctionResponsePart"):
+                    for m_item in fr_media_items:
                         try:
-                            fr_parts.append(
-                                types.FunctionResponsePart(
-                                    inline_data=types.FunctionResponseBlob(mime_type=m_mime, data=m_bytes)
+                            m_kind = m_item.get("kind")
+                            m_mime = m_item.get("mime_type") or "application/octet-stream"
+                            m_name = m_item.get("display_name") or ""
+                            if m_kind == "inline" and hasattr(types, "FunctionResponseBlob"):
+                                blob_kw: Dict[str, Any] = {"mime_type": m_mime, "data": m_item["data"]}
+                                if m_name:
+                                    blob_kw["display_name"] = m_name
+                                fr_parts.append(
+                                    types.FunctionResponsePart(inline_data=types.FunctionResponseBlob(**blob_kw))
                                 )
-                            )
+                            elif m_kind == "uri" and hasattr(types, "FunctionResponseFileData"):
+                                fd_kw: Dict[str, Any] = {"file_uri": m_item["file_uri"], "mime_type": m_mime}
+                                if m_name:
+                                    fd_kw["display_name"] = m_name
+                                fr_parts.append(
+                                    types.FunctionResponsePart(file_data=types.FunctionResponseFileData(**fd_kw))
+                                )
                         except Exception:
                             pass
                 if fr_parts:
@@ -1765,7 +1985,7 @@ def create_gemini_prompt(
                 )
 
                 fc_kwargs = {"name": function_name, "args": parsed_arguments}
-                if real_tool_id and real_tool_id.startswith("function-call-"):
+                if _should_emit_tool_id(real_tool_id):
                     fc_kwargs["id"] = real_tool_id
 
                 try:
@@ -1928,13 +2148,16 @@ def create_gemini_prompt(
                             mime_match = re.match(r"data:([^;]+);base64,(.+)", image_url, re.DOTALL)
                             if mime_match:
                                 mime_type, b64_data = mime_match.groups()
+                                mime_norm = mime_type.split(";")[0].strip().lower()
                                 raw_bytes = base64.b64decode(b64_data)
-                                if is_model_turn:
+                                if not mime_norm.startswith("image/"):
+                                    parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime_norm))
+                                elif is_model_turn:
                                     sig = image_signature_store.get(raw_bytes)
                                     if sig:
-                                        img_part = types.Part.from_bytes(data=raw_bytes, mime_type=mime_type)
+                                        img_part = types.Part.from_bytes(data=raw_bytes, mime_type=mime_norm)
                                     else:
-                                        opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_type)
+                                        opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_norm)
                                         sig = image_signature_store.get(opt_bytes)
                                         img_part = types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime)
                                     if sig:
@@ -1942,10 +2165,12 @@ def create_gemini_prompt(
                                             img_part = img_part.model_copy(update={"thought_signature": sig})
                                         except Exception:
                                             setattr(img_part, "thought_signature", sig)
+                                    parts.append(img_part)
                                 else:
-                                    opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_type)
-                                    img_part = types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime)
-                                parts.append(img_part)
+                                    opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_norm)
+                                    parts.append(types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime))
+                        elif image_url.startswith("gs://"):
+                            parts.append(types.Part.from_uri(file_uri=image_url, mime_type=_infer_mime_type(image_url)))
                         elif image_url.startswith(("http://", "https://")):
                             fetched = fetch_remote_image(image_url)
                             if fetched:
@@ -1967,6 +2192,31 @@ def create_gemini_prompt(
                                     opt_bytes, opt_mime = optimize_image_bytes(img_bytes, mime_type)
                                     img_part = types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime)
                                 parts.append(img_part)
+
+                    elif part_item.get("type") in ("file", "document", "input_audio"):
+                        media = _extract_openai_media_part(part_item, for_model_role=is_model_turn)
+                        if media:
+                            if media["kind"] == "inline":
+                                parts.append(types.Part.from_bytes(data=media["data"], mime_type=media["mime_type"]))
+                            elif media["kind"] == "uri":
+                                parts.append(
+                                    types.Part.from_uri(file_uri=media["file_uri"], mime_type=media["mime_type"])
+                                )
+
+            if (
+                is_model_turn
+                and require_sig
+                and message_sig is None
+                and exact_ordinary_parts is None
+                and not getattr(message, "_is_prefill_stub", False)
+                and idx < len(messages) - 1
+                and parts
+                and all(getattr(p, "inline_data", None) is None and getattr(p, "file_data", None) is None for p in parts)
+            ):
+                cached_sig, cached_kind = text_signature_store.get(model_name, _message_text(message.content))
+                if cached_sig:
+                    message_sig = cached_sig
+                    signature_kind = cached_kind or "text"
 
             if message_sig and exact_ordinary_parts is None:
                 target = None
@@ -2214,18 +2464,45 @@ def openai_content_to_wire_parts(content: Any, for_model_role: bool = False) -> 
                     m = re.match(r"data:([^;]+);base64,(.+)", url, re.DOTALL)
                     if m:
                         mime_type, b64_data = m.groups()
+                        mime_norm = mime_type.split(";")[0].strip().lower()
                         try:
-                            parts.append(
-                                _wire_image_part(
-                                    base64.b64decode(b64_data), mime_type, for_model_role=for_model_role
+                            raw_b = base64.b64decode(b64_data)
+                            if not mime_norm.startswith("image/"):
+                                parts.append({
+                                    "inlineData": {
+                                        "mimeType": mime_norm,
+                                        "data": base64.b64encode(raw_b).decode("utf-8"),
+                                    }
+                                })
+                            else:
+                                parts.append(
+                                    _wire_image_part(raw_b, mime_norm, for_model_role=for_model_role)
                                 )
-                            )
                         except Exception as e:
                             print(f"⚠️ [图片处理] 解析内联图片失败，已跳过：{e}")
+                elif url.startswith("gs://"):
+                    parts.append({"fileData": {"mimeType": _infer_mime_type(url), "fileUri": url}})
                 elif url.startswith("http"):
                     fetched = fetch_remote_image(url)
                     if fetched:
                         parts.append(_wire_image_part(*fetched, for_model_role=for_model_role))
+            elif item_type in ("file", "document", "input_audio"):
+                media = _extract_openai_media_part(item, for_model_role=for_model_role)
+                if media:
+                    if media["kind"] == "inline":
+                        parts.append({
+                            "inlineData": {
+                                "mimeType": media["mime_type"],
+                                "data": base64.b64encode(media["data"]).decode("utf-8"),
+                            }
+                        })
+                    elif media["kind"] == "uri":
+                        parts.append({
+                            "fileData": {
+                                "mimeType": media["mime_type"],
+                                "fileUri": media["file_uri"],
+                            }
+                        })
     return parts
 
 
@@ -2370,6 +2647,7 @@ def process_gemini_response_to_openai_dict(
                     openai_finish_reason = "stop"
                 elif raw_gemini_finish_reason_str in (
                     "MAX_TOKENS",
+                    "CONTINUATION",
                     "MALFORMED_FUNCTION_CALL",
                     "MALFORMED_RESPONSE",
                     "UNEXPECTED_TOOL_CALL",
@@ -2382,6 +2660,7 @@ def process_gemini_response_to_openai_dict(
                     "BLOCKLIST",
                     "SPII",
                     "IMAGE_SAFETY",
+                    "MODEL_ARMOR",
                 ):
                     openai_finish_reason = "content_filter"
                 elif raw_gemini_finish_reason_str in ["TOOL_CODE", "FUNCTION_CALL"]:
@@ -2415,8 +2694,14 @@ def process_gemini_response_to_openai_dict(
                     print(f"⚠️ [抗截断保护] 非流式/假流式已切除正文尾部跑飞内容（{synthetic_halted_reasons[0]}），恢复 finish_reason=stop。")
                     openai_finish_reason = "stop"
 
+            clean_text_before_safety = normal_content_str
             if app_state.get_setting("safety_score", app_config.SAFETY_SCORE) and hasattr(candidate, "safety_ratings") and candidate.safety_ratings:
                 normal_content_str += _create_safety_ratings_html(candidate.safety_ratings)
+
+            has_inline_media = any(
+                getattr(p_m, "inline_data", None) is not None or getattr(p_m, "file_data", None) is not None
+                for p_m in parts_in_order
+            )
 
             tool_index = 0
             ordinary_metadata = []
@@ -2523,6 +2808,19 @@ def process_gemini_response_to_openai_dict(
             if message_signature:
                 message_payload["extra_content"] = thought_signature_extra(
                     message_signature, message_signature_kind)
+                if (
+                    not synthetic_hit
+                    and not message_payload.get("tool_calls")
+                    and not has_inline_media
+                    and message_signature_kind in ("text", "signature_only")
+                ):
+                    text_signature_store.put(
+                        request_model_str, clean_text_before_safety, message_signature, message_signature_kind
+                    )
+                    if normal_content_str != clean_text_before_safety:
+                        text_signature_store.put(
+                            request_model_str, normal_content_str, message_signature, message_signature_kind
+                        )
             if ordinary_metadata:
                 google = message_payload.setdefault("extra_content", {}).setdefault("google", {})
                 google["ordinary_parts"] = ordinary_metadata
@@ -2560,8 +2858,16 @@ def process_gemini_response_to_openai_dict(
             residual_gen = int(raw_tot) - p_tk - tool_p_tk
             th_tk = max(th_tk, residual_gen - out_tk)
         comp_tk = out_tk + th_tk
-        tot_tk = int(raw_tot) if raw_tot else (p_tk + comp_tk)
-        usage_data["prompt_tokens"] = p_tk
+        init_p_raw = getattr(um, "initial_prompt_token_count", None)
+        init_p_tk = int(init_p_raw) if isinstance(init_p_raw, int) and init_p_raw > 0 else 0
+        if 0 < init_p_tk < p_tk:
+            # Long Decode 分段续写场景：向下游返回真实上下文长度，避免客户端误判上下文翻倍提前压缩
+            display_p_tk = init_p_tk
+            tot_tk = display_p_tk + comp_tk
+        else:
+            display_p_tk = p_tk
+            tot_tk = int(raw_tot) if raw_tot else (p_tk + comp_tk)
+        usage_data["prompt_tokens"] = display_p_tk
         usage_data["completion_tokens"] = comp_tk
         usage_data["total_tokens"] = tot_tk
         if th_tk > 0:

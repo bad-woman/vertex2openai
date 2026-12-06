@@ -39,6 +39,7 @@ _MINIMAL_MAX_VERSION = (3, 6)
 # 内置兜底：当模型未在 vertexModels.json 分类能力表中声明时，识别已知支持 XHIGH 与 64K 一元输出的 Gemini 4 机型
 _G4_XHIGH_FALLBACK_KEYWORDS = ("hydrogen", "neon")
 _G4_64K_NONSTREAM_FALLBACK_KEYWORDS = ("hydrogen", "neon")
+_G4_MAX_UNIFIED_TOKENS = 1_048_576
 
 
 def _supports_minimal(major: int, minor: int, is_pro: bool) -> bool:
@@ -221,6 +222,7 @@ def get_profile(model_name: str) -> Dict[str, Any]:
         "supports_search": True,
         "supports_stream_fc_args": supports_sfc,
         "max_nonstream_output_tokens": max_nonstream_tokens,
+        "max_output_tokens": (_G4_MAX_UNIFIED_TOKENS if major >= 4 else None),
         "requires_user_last_turn": True,
     }
     return _apply_config_capability_override(profile, name)
@@ -418,12 +420,15 @@ def clamp_max_output_tokens(
     model_name: str,
     max_tokens: Any,
     is_real_stream: bool,
+    *,
+    sdk_auto_continuation: bool = False,
 ) -> Optional[int]:
-    """按模型家族与真实传输模式安全夹紧 max_output_tokens：
-    - 真流式（streamGenerateContent）：保持原值（Gemini 4 全系流式支持 64K，SDK >= 2.30.0 超 64K 自动 Long Decode）；
-    - 非流式与假流式（底层调用一元 generateContent）：
-        • gemini-4-neon / gemini-4-hydrogen（及 vertexModels.json 中配置为 64K 一元的机型）最高 65536 (64K)；
-        • gemini-4-argon / gemini-4-carbon 等其他 4.x 最高 32768 (32K)，防止酒馆拉满 64K 触发上游 400 或未闭合截断。
+    """按模型家族、传输模式与自动续写能力安全夹紧 max_output_tokens：
+    - 统一上界保护：Gemini 4 全系输入+输出共享 1,048,576 上限，超过直接 400，因此始终夹紧至 1,048,576；
+    - Express SDK（google-genai >= 2.30.1，sdk_auto_continuation=True）：无论真流式、假流式还是非流式，
+      SDK 均默认自动串联 continuation_token（含 Carbon/Argon 非流式自动串 32K 分段），不再把一元上限砍死在 32K/64K；
+    - Cookie 私有协议或不支持自动续写的旧版 SDK（sdk_auto_continuation=False）：
+      非流式/假流式仍按模型单段上限夹紧（neon/hydrogen 64K、carbon/argon 32K），防止裸请求未续写提前截断。
     """
     if max_tokens is None:
         return None
@@ -433,11 +438,14 @@ def clamp_max_output_tokens(
         return None
     if val <= 0:
         return None
-    if not is_real_stream:
-        prof = get_profile(model_name)
+    prof = get_profile(model_name)
+    hard_cap = prof.get("max_output_tokens")
+    if isinstance(hard_cap, int) and val > hard_cap:
+        val = hard_cap
+    if not is_real_stream and not sdk_auto_continuation:
         cap = prof.get("max_nonstream_output_tokens")
         if isinstance(cap, int) and val > cap:
-            return cap
+            val = cap
     return val
 
 

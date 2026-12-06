@@ -74,6 +74,53 @@ def _extract_cached_tokens(resp: Any) -> int:
     return max(0, int(cached))
 
 
+def _extract_initial_prompt_tokens(resp: Any) -> int:
+    """提取 Long Decode 首段真实上下文 Token 数（initial_prompt_token_count）。
+    google-genai >= 2.30.1 在多段续写合并后，prompt_token_count 会累加各段重填计费量，
+    而 initial_prompt_token_count 保留第一段请求的真实上下文长度。"""
+    um = resp.get("usageMetadata") if isinstance(resp, dict) else getattr(resp, "usage_metadata", None)
+    if not um:
+        return 0
+    init_p = _um_get_int(um, "initial_prompt_token_count", "initialPromptTokenCount") or 0
+    return max(0, int(init_p))
+
+
+def _build_openai_usage_dict(
+    p_tk: int,
+    comp_tk: int,
+    total_tk: int,
+    *,
+    cached_tk: int = 0,
+    thoughts_tk: int = 0,
+    initial_prompt_tk: int = 0,
+    initial_cached_tk: Optional[int] = None,
+) -> dict:
+    """构造返回给 OpenAI 下游客户端的 usage 对象。
+    当触发 Long Decode 多段续写（0 < initial_prompt_tk < p_tk）时，prompt_tokens 返回真实上下文长度，
+    防止编程代理 / 客户端把累计分段计费输入误判为上下文爆表而提前触发压缩；
+    代理自身大盘与日志仍按真实计费量入账。"""
+    if 0 < initial_prompt_tk < p_tk:
+        out_p = int(initial_prompt_tk)
+        out_tot = out_p + int(comp_tk)
+        raw_c = initial_cached_tk if initial_cached_tk is not None else cached_tk
+        out_cached = min(out_p, max(0, int(raw_c or 0)))
+    else:
+        out_p = max(0, int(p_tk))
+        out_tot = max(0, int(total_tk))
+        out_cached = min(out_p, max(0, int(cached_tk or 0))) if out_p > 0 else max(0, int(cached_tk or 0))
+
+    res: Dict[str, Any] = {
+        "prompt_tokens": out_p,
+        "completion_tokens": max(0, int(comp_tk)),
+        "total_tokens": out_tot,
+    }
+    if out_cached > 0:
+        res["prompt_tokens_details"] = {"cached_tokens": out_cached}
+    if thoughts_tk > 0:
+        res["completion_tokens_details"] = {"reasoning_tokens": int(thoughts_tk)}
+    return res
+
+
 def _reconcile_usage_counts(
     p_tk: int,
     explicit_th: int,
@@ -122,15 +169,22 @@ def _record_usage(resp: Any, visible_chars: int = 0) -> dict:
 
     p_tk, th_tk, out_tk, t_tk = _extract_usage_detail(resp, visible_chars=visible_chars)
     cached_tk = min(p_tk, _extract_cached_tokens(resp)) if p_tk > 0 else _extract_cached_tokens(resp)
+    init_p_tk = _extract_initial_prompt_tokens(resp)
     comp_tk = th_tk + out_tk
     if p_tk or comp_tk:
         stats.add_tokens(p_tk, comp_tk, cached_tokens=cached_tk)
-        cache_note = f" (缓存命中: {cached_tk})" if cached_tk > 0 else ""
+        notes = []
+        if 0 < init_p_tk < p_tk:
+            notes.append(f"真实上下文: {init_p_tk} · Long Decode 分段计费")
+        if cached_tk > 0:
+            notes.append(f"缓存命中: {cached_tk}")
+        cache_note = f" ({', '.join(notes)})" if notes else ""
         print(f"💰 [算力消耗统计] 输入: {p_tk}{cache_note} | 思考: {th_tk} | 正文: {out_tk} | 总计: {t_tk} Tokens")
     else:
         stats.add_success()
     res: Dict[str, Any] = {
         "prompt_tokens": p_tk,
+        "initial_prompt_tokens": init_p_tk,
         "cached_tokens": cached_tk,
         "completion_tokens": comp_tk,
         "total_tokens": t_tk,

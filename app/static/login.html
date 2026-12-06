@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#e8f7ff" />
+  <meta name="theme-color" content="#dff3ff" />
   <meta name="description" content="登录 agentplatform2api 控制台以管理双通道代理凭证与 Gemini 模型参数。" />
   <title>登录 · agentplatform2api</title>
   <link rel="icon" type="image/webp" href="/static/avatar.webp" />
   <script>
     (function () {
-      var valid = { "sky-day": "#e8f7ff", "paper-day": "#f5efe4", "pop-day": "#fffdf2", "star-night": "#070d19", "lacquer-night": "#0f0a0c", "vinyl-night": "#100f0d" };
+      var valid = { "sky-day": "#dff3ff", "paper-day": "#e6dfd0", "pop-day": "#fff5ce", "star-night": "#060c18", "lacquer-night": "#10090c", "vinyl-night": "#171411" };
       var migrate = { "sakura-day": "paper-day", "sky-night": "star-night", "sakura-night": "lacquer-night", "hud-night": "lacquer-night" };
       var saved = "";
       try { saved = localStorage.getItem("ap2a_theme") || ""; } catch (e) {}
@@ -45,7 +45,7 @@
       <h1 class="login-title" translate="no">agentplatform2api</h1>
       <p class="login-subtitle">Vertex AI 双通道透明代理控制台</p>
 
-      <div class="login-themes" id="loginThemeGrid" role="group" aria-label="选择主题配色"></div>
+      <div class="login-themes theme-grid-sheet" id="loginThemeGrid" role="group" aria-label="选择主题配色"></div>
 
       <form id="loginForm" onsubmit="return handleLogin(event)" autocomplete="off">
         <div class="field-group login-form-group">
@@ -67,6 +67,7 @@
     </div>
   </main>
 
+  <script src="/static/theme-icons.js"></script>
   <script src="/static/theme-fx.js"></script>
   <script>
     (function () {
@@ -78,7 +79,7 @@
 
       function renderThemes() {
         var grid = document.getElementById("loginThemeGrid");
-        if (grid) grid.innerHTML = T.renderThemePickerHtml(curTheme);
+        if (grid) grid.innerHTML = T.renderThemePickerHtml(curTheme, { layout: "sheet" });
         T.renderThemeFx(curTheme, { compact: true });
         T.syncThemeColorMeta(curTheme);
       }

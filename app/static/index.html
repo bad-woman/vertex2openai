@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#dbf4ff" />
+  <meta name="theme-color" content="#dff3ff" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="/static/avatar.webp" />
   <script>
     (function () {
-      var valid = { "sky-day": "#dbf4ff", "paper-day": "#ece2d0", "pop-day": "#fff5cc", "star-night": "#060c18", "lacquer-night": "#0e080b", "vinyl-night": "#0f0d0b" };
+      var valid = { "sky-day": "#dff3ff", "paper-day": "#e6dfd0", "pop-day": "#fff5ce", "star-night": "#060c18", "lacquer-night": "#10090c", "vinyl-night": "#171411" };
       var migrate = { "sakura-day": "paper-day", "sky-night": "star-night", "sakura-night": "lacquer-night", "hud-night": "lacquer-night" };
       var saved = "";
       try { saved = localStorage.getItem("ap2a_theme") || ""; } catch (e) {}
@@ -75,14 +75,14 @@
   <div class="mob-sheet" id="mobileThemeSheet" role="dialog" aria-modal="true" aria-labelledby="mobSheetTitle" aria-hidden="true">
     <div class="mob-sheet-head">
       <div class="mob-sheet-head-left">
-        <span class="mob-sheet-title" id="mobSheetTitle">主题外观与偏好</span>
+        <span class="mob-sheet-title" id="mobSheetTitle"><span class="title-ico sheet-ico" data-theme-icon="sheet-theme"></span>主题外观与偏好</span>
         <span id="mobThemeName" class="pill primary">晴空汽水</span>
       </div>
       <button type="button" class="mob-sheet-close" id="mobSheetCloseBtn" onclick="closeMobileThemeSheet()" aria-label="关闭主题面板">
         <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="theme-grid" id="mobThemeGrid" role="group" aria-label="选择主题配色"></div>
+    <div class="theme-grid theme-grid-sheet" id="mobThemeGrid" role="group" aria-label="选择主题配色"></div>
     <div class="mob-sheet-toggles">
       <button type="button" class="mob-sheet-toggle-btn" id="mobSheetFxBtn" onclick="toggleFxPaused()" aria-pressed="false">
         <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6m4-6v6"/></svg>
@@ -118,20 +118,20 @@
 
       <nav class="nav-list" aria-label="主导航">
         <button type="button" class="nav-item active" data-tab="overview" aria-current="page">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+          <span class="nav-ico" data-theme-icon="nav-overview"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></span>
           数据概览
         </button>
         <button type="button" class="nav-item" data-tab="channel">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          <span class="nav-ico" data-theme-icon="nav-channel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span>
           通道与凭证
           <span class="nav-badge num" id="navKeyBadge">0</span>
         </button>
         <button type="button" class="nav-item" data-tab="params">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          <span class="nav-ico" data-theme-icon="nav-params"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
           模型参数
         </button>
         <button type="button" class="nav-item" data-tab="logs">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span class="nav-ico" data-theme-icon="nav-logs"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
           运行日志
           <span class="nav-badge num" id="navRecBadge">0</span>
         </button>
@@ -140,7 +140,7 @@
       <div class="sidebar-section">
         <div class="sidebar-label">
           <span>主题配色</span>
-          <span class="muted-note" id="sideThemeDesc">冰透波子汽水</span>
+          <span class="muted-note" id="sideThemeDesc">盛夏晴空玻璃汽水</span>
         </div>
         <div class="theme-grid" id="sideThemeGrid" role="group" aria-label="选择主题配色"></div>
       </div>
@@ -178,9 +178,13 @@
              TAB 1: 数据概览 (OVERVIEW)
              ============================================================= -->
         <section class="tab-panel active" id="panel-overview" aria-labelledby="title-overview">
-          <div class="page-header">
+          <div class="page-header has-hero-stage">
+            <div class="page-hero-art" data-hero-tab="overview" aria-hidden="true"></div>
             <div class="page-title-wrap">
-              <h1 class="page-title" id="title-overview">数据概览</h1>
+              <div class="page-title-row">
+                <h1 class="page-title" id="title-overview"><span class="title-ico" data-theme-icon="title-overview"></span>数据概览</h1>
+                <span class="eyecare-mode-pill is-hidden" data-eyecare-pill></span>
+              </div>
               <p class="page-desc">实时观测通道健康度、隐式前缀缓存命中率与分模型性能表现（SQLite 长久留存）。</p>
             </div>
             <div class="header-controls">
@@ -202,7 +206,7 @@
             <div class="glass-card kpi-card" data-kpi="total" style="--kpi-color: var(--primary);">
               <div class="kpi-head">
                 <span class="kpi-label">总请求</span>
-                <span class="card-icon">
+                <span class="card-icon" data-theme-icon="kpi-total">
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                 </span>
               </div>
@@ -213,7 +217,7 @@
             <div class="glass-card kpi-card" data-kpi="ok" style="--kpi-color: var(--success);">
               <div class="kpi-head">
                 <span class="kpi-label">成功响应</span>
-                <span class="card-icon mint">
+                <span class="card-icon mint" data-theme-icon="kpi-ok">
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                 </span>
               </div>
@@ -224,7 +228,7 @@
             <div class="glass-card kpi-card" data-kpi="retry" style="--kpi-color: var(--warning);">
               <div class="kpi-head">
                 <span class="kpi-label">拥堵重试</span>
-                <span class="card-icon warn">
+                <span class="card-icon warn" data-theme-icon="kpi-retry">
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                 </span>
               </div>
@@ -235,7 +239,7 @@
             <div class="glass-card kpi-card" data-kpi="err" style="--kpi-color: var(--danger);">
               <div class="kpi-head">
                 <span class="kpi-label">错误 / 拦截</span>
-                <span class="card-icon danger">
+                <span class="card-icon danger" data-theme-icon="kpi-err">
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
                 </span>
               </div>
@@ -250,7 +254,7 @@
             <div class="glass-card health-card" data-card="ov-health">
               <div class="card-header card-header-compact">
                 <div class="card-title-group">
-                  <span class="card-icon mint">
+                  <span class="card-icon mint" data-theme-icon="card-health">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                   </span>
                   <div>
@@ -292,7 +296,7 @@
             <div class="glass-card token-card" data-card="ov-token">
               <div class="card-header">
                 <div class="card-title-group">
-                  <span class="card-icon">
+                  <span class="card-icon" data-theme-icon="card-token">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                   </span>
                   <div>
@@ -322,7 +326,7 @@
           <div class="glass-card" data-card="ov-models">
             <div class="card-header">
               <div class="card-title-group">
-                <span class="card-icon think">
+                <span class="card-icon think" data-theme-icon="card-models">
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
                 </span>
                 <div>
@@ -345,9 +349,13 @@
              TAB 2: 通道与凭证 (CHANNEL — 凭证配置 | 连通实测)
              ============================================================= -->
         <section class="tab-panel" id="panel-channel" aria-labelledby="title-channel">
-          <div class="page-header">
+          <div class="page-header has-hero-stage">
+            <div class="page-hero-art" data-hero-tab="channel" aria-hidden="true"></div>
             <div class="page-title-wrap">
-              <h1 class="page-title" id="title-channel">通道与凭证</h1>
+              <div class="page-title-row">
+                <h1 class="page-title" id="title-channel"><span class="title-ico" data-theme-icon="title-channel"></span>通道与凭证</h1>
+                <span class="eyecare-mode-pill is-hidden" data-eyecare-pill></span>
+              </div>
               <p class="page-desc">管理优先上游通道与凭证池，并支持定向单凭证无感实测、生图验收与出站参数解剖。</p>
             </div>
             <div class="segmented" role="tablist" aria-label="通道与实测切换">
@@ -362,7 +370,7 @@
               <button type="button" role="radio" aria-checked="true" class="channel-choice active" id="chExpress" onclick="selectChannel('api_key')">
                 <div class="choice-top">
                   <div class="choice-name">
-                    <span class="card-icon">
+                    <span class="card-icon" data-theme-icon="ch-express">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                     </span>
                     <span translate="no">Express API Key</span>（标准模式）
@@ -379,7 +387,7 @@
               <button type="button" role="radio" aria-checked="false" class="channel-choice" id="chCookie" onclick="selectChannel('web_proxy')">
                 <div class="choice-top">
                   <div class="choice-name">
-                    <span class="card-icon mint">
+                    <span class="card-icon mint" data-theme-icon="ch-cookie">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                     </span>
                     <span translate="no">Cookie</span> 直连反代（Studio 模式）
@@ -398,7 +406,7 @@
             <div class="glass-card mb-4" data-card="ch-keys">
               <div class="card-header">
                 <div class="card-title-group">
-                  <span class="card-icon">
+                  <span class="card-icon" data-theme-icon="card-keys">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
                   </span>
                   <div>
@@ -431,7 +439,7 @@
             <div class="glass-card" data-card="ch-cookie">
               <div class="card-header">
                 <div class="card-title-group">
-                  <span class="card-icon mint">
+                  <span class="card-icon mint" data-theme-icon="card-cookie">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                   </span>
                   <div>
@@ -486,7 +494,7 @@
               <div class="glass-card" data-card="lab-send">
                 <div class="card-header card-header-compact">
                   <div class="card-title-group">
-                    <span class="card-icon">
+                    <span class="card-icon" data-theme-icon="card-lab">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                     </span>
                     <div>
@@ -552,7 +560,7 @@
               <div class="glass-card" data-card="lab-anatomy">
                 <div class="card-header card-header-compact">
                   <div class="card-title-group">
-                    <span class="card-icon mint">
+                    <span class="card-icon mint" data-theme-icon="card-anatomy">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                     </span>
                     <h2 class="card-title">实测解剖面板</h2>
@@ -635,9 +643,13 @@
              TAB 3: 模型参数 (PARAMS)
              ============================================================= -->
         <section class="tab-panel" id="panel-params" aria-labelledby="title-params">
-          <div class="page-header">
+          <div class="page-header has-hero-stage">
+            <div class="page-hero-art" data-hero-tab="params" aria-hidden="true"></div>
             <div class="page-title-wrap">
-              <h1 class="page-title" id="title-params">模型参数</h1>
+              <div class="page-title-row">
+                <h1 class="page-title" id="title-params"><span class="title-ico" data-theme-icon="title-params"></span>模型参数</h1>
+                <span class="eyecare-mode-pill is-hidden" data-eyecare-pill></span>
+              </div>
               <p class="page-desc">按模型精细控制思考强度、预填充与抗截断、生图参数及全局容灾；废弃采样参数由后端静默自动剥离。</p>
             </div>
             <div class="segmented" role="tablist" aria-label="参数分区切换">
@@ -651,7 +663,7 @@
             <div class="glass-card scope-card" data-card="pm-scope">
               <div class="flex-between scope-top-row">
                 <div class="flex-row flex-1 scope-picker-group">
-                  <span class="card-icon scope-card-icon">
+                  <span class="card-icon scope-card-icon" data-theme-icon="card-scope">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                   </span>
                   <div class="scope-picker-wrap">
@@ -697,7 +709,7 @@
               <div class="glass-card" data-card="pm-think">
                 <div class="card-header">
                   <div class="card-title-group">
-                    <span class="card-icon think">
+                    <span class="card-icon think" data-theme-icon="card-think">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-1.54z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-1.54z"/></svg>
                     </span>
                     <div>
@@ -753,7 +765,7 @@
               <div class="glass-card" data-card="pm-prefill">
                 <div class="card-header">
                   <div class="card-title-group">
-                    <span class="card-icon">
+                    <span class="card-icon" data-theme-icon="card-prefill">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </span>
                     <div>
@@ -879,7 +891,7 @@
             <div class="glass-card" data-card="pm-image">
               <div class="card-header">
                 <div class="card-title-group">
-                  <span class="card-icon warn">
+                  <span class="card-icon warn" data-theme-icon="card-image">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                   </span>
                   <div>
@@ -970,7 +982,7 @@
                 <div class="glass-card" data-card="pg-region">
                   <div class="card-header">
                     <div class="card-title-group">
-                      <span class="card-icon">
+                      <span class="card-icon" data-theme-icon="card-region">
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                       </span>
                       <div>
@@ -982,60 +994,93 @@
                       </div>
                     </div>
                   </div>
-                  <div class="setting-row">
-                    <label class="field-label" for="express_location">目标部署区域</label>
-                    <select id="express_location" class="field-select select-region" onchange="onParamChange()">
-                      <option value="global">global（默认·推荐）</option>
-                      <option value="">默认（后端自选）</option>
-                      <optgroup label="美国">
-                        <option value="us-central1">us-central1（爱荷华）</option>
-                        <option value="us-east1">us-east1（南卡）</option>
-                        <option value="us-east4">us-east4（北弗吉尼亚）</option>
-                        <option value="us-east5">us-east5（哥伦布）</option>
-                        <option value="us-south1">us-south1（达拉斯）</option>
-                        <option value="us-west1">us-west1（俄勒冈）</option>
-                        <option value="us-west4">us-west4（拉斯维加斯）</option>
-                      </optgroup>
-                      <optgroup label="欧洲">
-                        <option value="europe-west1">europe-west1（比利时）</option>
-                        <option value="europe-west2">europe-west2（伦敦）</option>
-                        <option value="europe-west3">europe-west3（法兰克福）</option>
-                        <option value="europe-west4">europe-west4（荷兰）</option>
-                        <option value="europe-west8">europe-west8（米兰）</option>
-                        <option value="europe-west9">europe-west9（巴黎）</option>
-                        <option value="europe-southwest1">europe-southwest1（马德里）</option>
-                        <option value="europe-central2">europe-central2（华沙）</option>
-                        <option value="europe-north1">europe-north1（芬兰）</option>
-                      </optgroup>
-                      <optgroup label="亚太">
-                        <option value="asia-east1">asia-east1（台湾）</option>
-                        <option value="asia-east2">asia-east2（香港）</option>
-                        <option value="asia-northeast1">asia-northeast1（东京）</option>
-                        <option value="asia-northeast2">asia-northeast2（大阪）</option>
-                        <option value="asia-northeast3">asia-northeast3（首尔）</option>
-                        <option value="asia-south1">asia-south1（孟买）</option>
-                        <option value="asia-southeast1">asia-southeast1（新加坡）</option>
-                        <option value="asia-southeast2">asia-southeast2（雅加达）</option>
-                        <option value="australia-southeast1">australia-southeast1（悉尼）</option>
-                      </optgroup>
-                      <optgroup label="其它">
-                        <option value="northamerica-northeast1">northamerica-northeast1（蒙特利尔）</option>
-                        <option value="southamerica-east1">southamerica-east1（圣保罗）</option>
-                        <option value="me-central1">me-central1（多哈）</option>
-                        <option value="me-west1">me-west1（特拉维夫）</option>
-                      </optgroup>
-                    </select>
+                  <div class="setting-item">
+                    <div class="setting-row">
+                      <label class="field-label" for="express_location">目标部署区域</label>
+                      <select id="express_location" class="field-select select-region" onchange="onExpressLocationChange()">
+                        <option value="global">global（默认·推荐）</option>
+                        <option value="">默认（后端自选）</option>
+                        <optgroup label="多区域（数据驻留）">
+                          <option value="us">us（美国多区域）</option>
+                          <option value="eu">eu（欧洲多区域）</option>
+                        </optgroup>
+                        <optgroup label="美国">
+                          <option value="us-central1">us-central1（爱荷华）</option>
+                          <option value="us-east1">us-east1（南卡）</option>
+                          <option value="us-east4">us-east4（北弗吉尼亚）</option>
+                          <option value="us-east5">us-east5（哥伦布）</option>
+                          <option value="us-south1">us-south1（达拉斯）</option>
+                          <option value="us-west1">us-west1（俄勒冈）</option>
+                          <option value="us-west4">us-west4（拉斯维加斯）</option>
+                        </optgroup>
+                        <optgroup label="欧洲">
+                          <option value="europe-west1">europe-west1（比利时）</option>
+                          <option value="europe-west2">europe-west2（伦敦）</option>
+                          <option value="europe-west3">europe-west3（法兰克福）</option>
+                          <option value="europe-west4">europe-west4（荷兰）</option>
+                          <option value="europe-west8">europe-west8（米兰）</option>
+                          <option value="europe-west9">europe-west9（巴黎）</option>
+                          <option value="europe-southwest1">europe-southwest1（马德里）</option>
+                          <option value="europe-central2">europe-central2（华沙）</option>
+                          <option value="europe-north1">europe-north1（芬兰）</option>
+                        </optgroup>
+                        <optgroup label="亚太">
+                          <option value="asia-east1">asia-east1（台湾）</option>
+                          <option value="asia-east2">asia-east2（香港）</option>
+                          <option value="asia-northeast1">asia-northeast1（东京）</option>
+                          <option value="asia-northeast2">asia-northeast2（大阪）</option>
+                          <option value="asia-northeast3">asia-northeast3（首尔）</option>
+                          <option value="asia-south1">asia-south1（孟买）</option>
+                          <option value="asia-southeast1">asia-southeast1（新加坡）</option>
+                          <option value="asia-southeast2">asia-southeast2（雅加达）</option>
+                          <option value="australia-southeast1">australia-southeast1（悉尼）</option>
+                        </optgroup>
+                        <optgroup label="其它">
+                          <option value="northamerica-northeast1">northamerica-northeast1（蒙特利尔）</option>
+                          <option value="southamerica-east1">southamerica-east1（圣保罗）</option>
+                          <option value="me-central1">me-central1（多哈）</option>
+                          <option value="me-west1">me-west1（特拉维夫）</option>
+                        </optgroup>
+                      </select>
+                    </div>
+                    <div id="h_loc" class="help-drawer">
+                      决定 Express 标准模式请求钉定到哪个区域，优先使用当前选中 Key 自有的 Project ID 拼装完整资源路径；若钉定路径失败会自动回退裸模型名重试一次。
+                      <div><span class="help-code" translate="no">express_location</span></div>
+                    </div>
                   </div>
-                  <div id="h_loc" class="help-drawer">
-                    决定 Express 标准模式请求钉定到哪个区域，优先使用当前选中 Key 自有的 Project ID 拼装完整资源路径；若钉定路径失败会自动回退裸模型名重试一次。
-                    <div><span class="help-code" translate="no">express_location</span></div>
+                  <div class="setting-item">
+                    <div class="setting-row">
+                      <div class="setting-info">
+                        <div class="setting-title">
+                          <label class="setting-title-label" for="express_location_fallback_enabled">429 整轮重试自动切换备用区域</label>
+                          <button type="button" class="help-btn" onclick="toggleHelpById(this,'h_loc_fb')" aria-expanded="false" aria-controls="h_loc_fb" aria-label="自动换区说明">?</button>
+                        </div>
+                        <div class="setting-desc">全部可用 Key 轮完主区域一整圈仍遇 429/503 时，下一圈整体切换至备用区域</div>
+                      </div>
+                      <span class="switch">
+                        <input type="checkbox" id="express_location_fallback_enabled" onchange="onLocFallbackToggle()" />
+                        <span class="switch-track" aria-hidden="true"></span>
+                      </span>
+                    </div>
+                    <div id="h_loc_fb" class="help-drawer">
+                      采用「外层按整圈换区 + 内层照旧轮询 Key」策略：第 1 圈所有 Key 均先打主区域以保隐式前缀缓存；仅当一整圈全部遇 429/503 并完成周期退避后，第 2 圈才整体切到备用区域 1，依此类推循环。与多 Key 轮询及 Cookie 跨通道兜底无冲突，且若某个备用区域返回 404 会自动在本请求内跳过。默认关闭。
+                      <div><span class="help-code" translate="no">express_location_fallback_enabled / express_location_fallbacks</span></div>
+                    </div>
+                    <div id="locFallbackPanel" class="loc-fb-panel is-hidden">
+                      <div class="loc-fb-add-row">
+                        <select id="locFallbackPicker" class="field-select loc-fb-select" aria-label="选择要添加的备用区域"></select>
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="addFallbackLocation()">+ 添加</button>
+                        <button type="button" id="btnClearLocFallbacks" class="btn btn-ghost btn-sm is-hidden" onclick="clearFallbackLocations()">清空</button>
+                      </div>
+                      <div id="locFallbackList" class="loc-fb-list" aria-live="polite"></div>
+                    </div>
                   </div>
                 </div>
 
                 <div class="glass-card" data-card="pg-retry">
                   <div class="card-header">
                     <div class="card-title-group">
-                      <span class="card-icon warn">
+                      <span class="card-icon warn" data-theme-icon="card-retry">
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                       </span>
                       <div>
@@ -1077,7 +1122,7 @@
                 <div class="glass-card" data-card="pg-img">
                   <div class="card-header">
                     <div class="card-title-group">
-                      <span class="card-icon mint">
+                      <span class="card-icon mint" data-theme-icon="card-compress">
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
                       </span>
                       <div>
@@ -1112,7 +1157,7 @@
                 <div class="glass-card" data-card="pg-stream">
                   <div class="card-header">
                     <div class="card-title-group">
-                      <span class="card-icon think">
+                      <span class="card-icon think" data-theme-icon="card-stream">
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
                       </span>
                       <div>
@@ -1238,9 +1283,13 @@
              TAB 4: 运行日志 (LOGS)
              ============================================================= -->
         <section class="tab-panel" id="panel-logs" aria-labelledby="title-logs">
-          <div class="page-header">
+          <div class="page-header has-hero-stage">
+            <div class="page-hero-art" data-hero-tab="logs" aria-hidden="true"></div>
             <div class="page-title-wrap">
-              <h1 class="page-title" id="title-logs">运行日志</h1>
+              <div class="page-title-row">
+                <h1 class="page-title" id="title-logs"><span class="title-ico" data-theme-icon="title-logs"></span>运行日志</h1>
+                <span class="eyecare-mode-pill is-hidden" data-eyecare-pill></span>
+              </div>
               <p class="page-desc">持久化调用记录（最近 500 条重启不丢）与实时 SSE 控制台终端输出。</p>
             </div>
             <div class="segmented" role="tablist" aria-label="日志视图切换">
@@ -1294,19 +1343,19 @@
   <!-- MOBILE 4-TAB BOTTOM NAV (<768px) -->
   <nav class="mobile-bottom-nav" aria-label="移动端主导航">
     <button type="button" class="mob-tab active" data-tab="overview" aria-current="page">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+      <span class="nav-ico" data-theme-icon="nav-overview"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></span>
       <span class="mob-tab-label-row">概览<span class="mob-tab-live-wave is-hidden" id="mobLiveWave" aria-hidden="true"><i></i><i></i><i></i></span></span>
     </button>
     <button type="button" class="mob-tab" data-tab="channel">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+      <span class="nav-ico" data-theme-icon="nav-channel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span>
       <span class="mob-tab-label-row">通道<span class="mob-tab-quiet-num" id="mobKeyCount"></span></span>
     </button>
     <button type="button" class="mob-tab" data-tab="params">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      <span class="nav-ico" data-theme-icon="nav-params"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
       <span class="mob-tab-label-row">参数</span>
     </button>
     <button type="button" class="mob-tab" data-tab="logs">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+      <span class="nav-ico" data-theme-icon="nav-logs"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
       <span class="mob-tab-label-row">日志</span>
     </button>
   </nav>
@@ -1353,6 +1402,7 @@
   <!-- Live Status Toast Host -->
   <div class="toast-host" id="toastHost" role="status" aria-live="polite" aria-atomic="false"></div>
 
+  <script src="/static/theme-icons.js"></script>
   <script src="/static/theme-fx.js"></script>
   <script src="/static/app.js"></script>
 </body>
