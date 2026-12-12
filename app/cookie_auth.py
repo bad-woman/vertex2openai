@@ -30,6 +30,11 @@ BATCH_GRAPHQL_URL = (
 STREAM_GENERATE_QUERY_SIGNATURE = "2/pcHs4UHwTxX1Cxr0F/B+1OqvhGSGVFcck141OZc0jfQ="
 STREAM_GENERATE_OPERATION_NAME = "StreamGenerateContent"
 
+# CountTokens 的固定签名（用于 Studio/Cookie 通道获取官方精确 Token 统计）
+# 2026-12-09 从新版 Agent Platform Studio 前端 batchGraphql 请求中抓取
+COUNT_TOKENS_QUERY_SIGNATURE = "2/D971s19tSan1EbeGPAAAmOGWLFMX6rWJJhO6fI/rXRQ="
+COUNT_TOKENS_OPERATION_NAME = "CountTokens"
+
 # SAPISIDHASH 计算使用的 origin
 SAPISIDHASH_ORIGIN = "https://console.cloud.google.com"
 

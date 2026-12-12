@@ -1871,9 +1871,70 @@ def sanitize_orphan_tool_turns(messages: List[OpenAIMessage]) -> List[OpenAIMess
     return out
 
 
+def _is_standalone_model_turn(messages: List[Any], idx: int) -> bool:
+    """仅当 idx 处的 model 消息前后均无紧邻的其他 model 消息（跳过 system/developer），
+    且其后至少存在一条非 system 消息（排除末尾预填充/未完结轮次）时返回 True。"""
+    prev_role = None
+    for j in range(idx - 1, -1, -1):
+        m = messages[j]
+        r = m.get("role") if isinstance(m, dict) else getattr(m, "role", None)
+        if r in ("system", "developer"):
+            continue
+        prev_role = r
+        break
+    if prev_role in ("assistant", "model"):
+        return False
+
+    next_role = None
+    for j in range(idx + 1, len(messages)):
+        m = messages[j]
+        r = m.get("role") if isinstance(m, dict) else getattr(m, "role", None)
+        if r in ("system", "developer"):
+            continue
+        next_role = r
+        break
+    if next_role is None or next_role in ("assistant", "model"):
+        return False
+    return True
+
+
+def _strip_midturn_text_signatures(parts: List[Any]) -> List[Any]:
+    """在合并两条相邻 model 消息前，清理前一段普通文本上的思考签名（保留图片/工具必需签名），
+    避免合并后签名落在轮次中间位置或留下无签名的孤立 thought Part。"""
+    cleaned: List[Any] = []
+    stripped_any = False
+    for p in parts:
+        is_protected = (
+            getattr(p, "function_call", None) is not None
+            or getattr(p, "function_response", None) is not None
+            or getattr(p, "inline_data", None) is not None
+            or getattr(p, "file_data", None) is not None
+        )
+        if not is_protected and getattr(p, "thought_signature", None) is not None:
+            stripped_any = True
+            txt = getattr(p, "text", None)
+            is_th = getattr(p, "thought", None) is True
+            # 纯签名占位空文本 Part 直接丢弃，普通文本清除 thought_signature
+            if not is_th and (txt is None or txt == ""):
+                continue
+            try:
+                p = p.model_copy(update={"thought_signature": None})
+            except Exception:
+                try:
+                    setattr(p, "thought_signature", None)
+                except Exception:
+                    pass
+        cleaned.append(p)
+    if stripped_any and not any(getattr(p, "thought_signature", None) is not None for p in cleaned):
+        cleaned = [p for p in cleaned if getattr(p, "thought", None) is not True]
+    return cleaned
+
+
 def create_gemini_prompt(
     messages: List[OpenAIMessage],
     model_name: str = "",
+    *,
+    allow_text_sig_cache: bool = True,
 ) -> List[types.Content]:
     """OpenAI 消息 → Gemini contents。"""
     print("🔄 [消息转换] 正在将 OpenAI 格式消息转换为 Gemini contents。")
@@ -2204,12 +2265,13 @@ def create_gemini_prompt(
                                 )
 
             if (
-                is_model_turn
+                allow_text_sig_cache
+                and is_model_turn
                 and require_sig
                 and message_sig is None
                 and exact_ordinary_parts is None
                 and not getattr(message, "_is_prefill_stub", False)
-                and idx < len(messages) - 1
+                and _is_standalone_model_turn(messages, idx)
                 and parts
                 and all(getattr(p, "inline_data", None) is None and getattr(p, "file_data", None) is None for p in parts)
             ):
@@ -2265,6 +2327,8 @@ def create_gemini_prompt(
                 return False
             if getattr(p, "inline_data", None) is not None:
                 return False
+            if getattr(p, "file_data", None) is not None:
+                return False
             if getattr(p, "text", None) is None:
                 return False
         return True
@@ -2285,7 +2349,9 @@ def create_gemini_prompt(
             if previous_is_results != current_is_results or _has_function_call(previous):
                 merged_messages.append(msg)
                 continue
-            if _is_text_only(previous) and _is_text_only(msg):
+            if previous.role == "model":
+                previous.parts[:] = _strip_midturn_text_signatures(previous.parts)
+            if previous.parts and _is_text_only(previous) and _is_text_only(msg):
                 previous.parts.append(types.Part.from_text(text="\n\n"))
             previous.parts.extend(msg.parts)
         else:
@@ -2623,6 +2689,8 @@ def process_gemini_response_to_openai_dict(
     request_model_str: str,
     synthetic_tool_name: str = "",
     prefill_text: str = "",
+    *,
+    allow_text_sig_cache: bool = True,
 ) -> Dict[str, Any]:
     choices = []
     response_timestamp = int(time.time())
@@ -2809,18 +2877,19 @@ def process_gemini_response_to_openai_dict(
                 message_payload["extra_content"] = thought_signature_extra(
                     message_signature, message_signature_kind)
                 if (
-                    not synthetic_hit
+                    allow_text_sig_cache
+                    and not synthetic_tool_name
+                    and not synthetic_hit
+                    and not prefill_text
+                    and openai_finish_reason == "stop"
                     and not message_payload.get("tool_calls")
                     and not has_inline_media
+                    and "data:image/" not in clean_text_before_safety
                     and message_signature_kind in ("text", "signature_only")
                 ):
                     text_signature_store.put(
                         request_model_str, clean_text_before_safety, message_signature, message_signature_kind
                     )
-                    if normal_content_str != clean_text_before_safety:
-                        text_signature_store.put(
-                            request_model_str, normal_content_str, message_signature, message_signature_kind
-                        )
             if ordinary_metadata:
                 google = message_payload.setdefault("extra_content", {}).setdefault("google", {})
                 google["ordinary_parts"] = ordinary_metadata
@@ -2885,10 +2954,13 @@ def convert_to_openai_format(
     model: str,
     synthetic_tool_name: str = "",
     prefill_text: str = "",
+    *,
+    allow_text_sig_cache: bool = True,
 ) -> Dict[str, Any]:
     return process_gemini_response_to_openai_dict(
         gemini_response,
         model,
         synthetic_tool_name=synthetic_tool_name,
         prefill_text=prefill_text,
+        allow_text_sig_cache=allow_text_sig_cache,
     )

@@ -236,14 +236,14 @@ def _normalize_model_key(model_name: str) -> str:
 class TextSignatureStore:
     """线程安全的 (基础模型名, 纯文本回复 SHA-256) -> (thought_signature, part_kind) TTL/LRU 缓存。
 
-    仅缓存非抗截断（原生文本）助手回复的真实思考签名，用于在 OpenAI 前端剥离 extra_content 时，
-    按同模型、原 Part 边界（text / signature_only）安全恢复跨轮思考签名：
+    仅缓存非抗截断、无预填充、正常结束（STOP）的原生纯文本助手回复思考签名，用于在 OpenAI 前端剥离
+    extra_content 时，按同模型、原 Part 边界（text / signature_only）安全恢复跨轮思考签名：
     - 严禁跨模型回放（按规范化基础模型名隔离键空间）；
-    - 不缓存 compose_reply 合成工具拆包回复，彻底避免与工具抗截断互相干扰；
-    - 忽略过短通用文本（< 4 字符）以防误命中预填充片段。
+    - 不缓存 compose_reply 合成工具、预填充拼接、安全评分后缀或异常中断回复，且开启抗截断时禁止读取；
+    - 忽略过短通用文本（< 20 字符）以防误命中预设固定确认楼层或短句片段。
     """
 
-    MIN_TEXT_CHARS = 4
+    MIN_TEXT_CHARS = 20
 
     def __init__(self, ttl_seconds: int = DEFAULT_TTL_SECONDS,
                  max_entries: int = DEFAULT_MAX_ENTRIES):

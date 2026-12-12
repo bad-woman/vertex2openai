@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" href="/static/avatar.webp" />
   <script>
     (function () {
-      var valid = { "sky-day": "#dff3ff", "paper-day": "#e6dfd0", "pop-day": "#fff5ce", "star-night": "#060c18", "lacquer-night": "#10090c", "vinyl-night": "#171411" };
+      var valid = { "sky-day": "#dff3ff", "paper-day": "#e6dfd0", "pop-day": "#fff5ce", "glass-day": "#eef2f7", "star-night": "#060c18", "lacquer-night": "#10090c", "vinyl-night": "#171411", "glass-night": "#0c0e12" };
       var migrate = { "sakura-day": "paper-day", "sky-night": "star-night", "sakura-night": "lacquer-night", "hud-night": "lacquer-night" };
       var saved = "";
       try { saved = localStorage.getItem("ap2a_theme") || ""; } catch (e) {}
@@ -1341,7 +1341,8 @@
   </div>
 
   <!-- MOBILE 4-TAB BOTTOM NAV (<768px) -->
-  <nav class="mobile-bottom-nav" aria-label="移动端主导航">
+  <nav class="mobile-bottom-nav" style="--mob-tab-idx:0" aria-label="移动端主导航">
+    <span class="mob-nav-droplet" id="mobNavDroplet" aria-hidden="true"></span>
     <button type="button" class="mob-tab active" data-tab="overview" aria-current="page">
       <span class="nav-ico" data-theme-icon="nav-overview"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></span>
       <span class="mob-tab-label-row">概览<span class="mob-tab-live-wave is-hidden" id="mobLiveWave" aria-hidden="true"><i></i><i></i><i></i></span></span>

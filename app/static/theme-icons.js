@@ -1,6 +1,6 @@
 /* =====================================================================
-   agentplatform2api · 6-Theme Offline Bespoke SVG Icon Library (Zero CDN)
-   Matches 6 Material Themes across Nav, Page Titles, Sheet & Card Slots
+   agentplatform2api · 8-Theme Offline Bespoke SVG Icon Library (Zero CDN)
+   Matches 8 Material Themes across Nav, Page Titles, Sheet & Card Slots
    ===================================================================== */
 (function (global) {
   "use strict";
@@ -533,6 +533,171 @@
       "kpi-err": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="3.5" y="5" width="17" height="14" rx="2.2" fill="rgba(201,115,99,0.14)" stroke="#C97363" stroke-width="1.5"/>
         <path d="M12 8.8v4.2M12 15.6v0.4" stroke="#C97363" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>`
+    },
+
+    /* 7) 冰川琉璃 (Day Liquid Glass): crisp 1.55px hairline strokes + translucent crystal prism facets + pure white specular edge glints */
+    "glass-day": {
+      "nav-overview": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.4" y="3.4" width="7.4" height="7.4" rx="2.4" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="13.2" y="3.4" width="7.4" height="7.4" rx="2.4" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="3.4" y="13.2" width="7.4" height="7.4" rx="2.4" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="13.2" y="13.2" width="7.4" height="7.4" rx="2.4" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <path d="M5 5h3.2M14.8 14.8h3.2" stroke="#ffffff" stroke-opacity="0.85" stroke-width="1.1" stroke-linecap="round"/>
+      </svg>`,
+      "nav-channel": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="7,8.5 10.2,12 7,15.5 3.8,12" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <circle cx="17.5" cy="7.2" r="2.6" fill="currentColor" fill-opacity="0.10" stroke="currentColor" stroke-width="1.55"/>
+        <circle cx="17.5" cy="16.8" r="2.6" fill="currentColor" fill-opacity="0.10" stroke="currentColor" stroke-width="1.55"/>
+        <path d="M9.8 10.6l5.2-2.3M9.8 13.4l5.2 2.3" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+      </svg>`,
+      "nav-params": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <line x1="3.8" y1="8" x2="20.2" y2="8" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+        <line x1="3.8" y1="16" x2="20.2" y2="16" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+        <rect x="6.6" y="5.3" width="5.4" height="5.4" rx="2.7" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="12.2" y="13.3" width="5.4" height="5.4" rx="2.7" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.55"/>
+      </svg>`,
+      "nav-logs": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.5" y="4.5" width="17" height="15" rx="3.5" fill="currentColor" fill-opacity="0.11" stroke="currentColor" stroke-width="1.55"/>
+        <polyline points="7.6 10 10.4 12.3 7.6 14.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="12.4" y1="14.6" x2="16.4" y2="14.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <line x1="6.2" y1="6.6" x2="13.5" y2="6.6" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.05" stroke-linecap="round"/>
+      </svg>`,
+      "title-overview": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="12,2.8 19.8,7.4 19.8,16.6 12,21.2 4.2,16.6 4.2,7.4" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <polyline points="4.4,7.6 12,12 19.6,7.6" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.2"/>
+        <line x1="12" y1="12" x2="12" y2="21" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.2"/>
+        <path d="M7.2 6.2L12 3.5" stroke="#ffffff" stroke-opacity="0.88" stroke-width="1.2" stroke-linecap="round"/>
+      </svg>`,
+      "card-health": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 3.2l7.2 3.2v5.4c0 4.7-3.1 8-7.2 9.4-4.1-1.4-7.2-4.7-7.2-9.4V6.4L12 3.2z" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <polyline points="8.8 12.2 11 14.4 15.4 9.8" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "card-token": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="12,3 20,9.2 12,21 4,9.2" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <line x1="4.2" y1="9.2" x2="19.8" y2="9.2" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.25"/>
+        <polyline points="8.6,3.2 12,9.2 15.4,3.2" stroke="currentColor" stroke-opacity="0.5" stroke-width="1.15"/>
+      </svg>`,
+      "card-models": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="4" y="11.2" width="4" height="8.8" rx="1.6" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="10" y="5" width="4" height="15" rx="1.6" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="16" y="8.4" width="4" height="11.6" rx="1.6" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
+      </svg>`,
+      "card-keys": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="8.2" cy="12" r="4.2" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <path d="M12.4 12h8.2M17.4 12v3M19.8 12v2" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+      </svg>`,
+      "card-cookie": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
+        <circle cx="12" cy="12" r="3.4" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.25"/>
+        <path d="M7.6 7.6c1.4-1.2 3.1-1.7 4.8-1.4" stroke="#ffffff" stroke-opacity="0.85" stroke-width="1.15" stroke-linecap="round"/>
+      </svg>`,
+      "card-think": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 3.2l2.1 5.7 5.7 2.1-5.7 2.1L12 18.8l-2.1-5.7-5.7-2.1 5.7-2.1L12 3.2z" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <circle cx="18.2" cy="18.2" r="1.6" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.25"/>
+      </svg>`,
+      "card-terminal": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.4" y="4.5" width="17.2" height="15" rx="3.4" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
+        <line x1="3.8" y1="8.5" x2="20.2" y2="8.5" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/>
+        <polyline points="7.6 11.8 10.2 13.9 7.6 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="12.2" y1="16" x2="16.2" y2="16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>`,
+      "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.4" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
+        <path d="M7.2 12.2h2.4l1.5-3.2 2 6.2 1.5-3h2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "kpi-ok": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.4" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55"/>
+        <polyline points="8.4 12.3 10.9 14.8 15.8 9.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "kpi-retry": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M19 9.8A7.4 7.4 0 0 0 6.6 7L5 8.6M19.3 5v4.6h-4.6" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M5 14.2A7.4 7.4 0 0 0 17.4 17L19 15.4" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "kpi-err": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 3.8l8 14.4a1.5 1.5 0 0 1-1.3 2.2H5.3A1.5 1.5 0 0 1 4 18.2L12 3.8z" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <path d="M12 9.5v4.3M12 16.6v0.3" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
+      </svg>`
+    },
+
+    /* 8) 曜石流光 (Night Obsidian Liquid Glass): beveled obsidian lens geometry + titanium-silver hairline strokes + specular vertex glints */
+    "glass-night": {
+      "nav-overview": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.4" y="3.4" width="7.4" height="7.4" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.55"/>
+        <polygon points="16.9,3.2 20.8,7.1 16.9,11 13,7.1" fill="currentColor" fill-opacity="0.10" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <rect x="3.4" y="13.2" width="7.4" height="7.4" rx="2" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="13.2" y="13.2" width="7.4" height="7.4" rx="2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.55"/>
+      </svg>`,
+      "nav-channel": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="6.8" cy="12" r="3" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.55"/>
+        <polygon points="17.4,4.4 20.2,7.2 17.4,10 14.6,7.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <polygon points="17.4,14 20.2,16.8 17.4,19.6 14.6,16.8" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <path d="M9.6 10.7l5-2.5M9.6 13.3l5 2.5" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+      </svg>`,
+      "nav-params": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <line x1="3.8" y1="8" x2="20.2" y2="8" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+        <line x1="3.8" y1="16" x2="20.2" y2="16" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+        <polygon points="9.2,4.8 12.4,8 9.2,11.2 6,8" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <polygon points="15,12.8 18.2,16 15,19.2 11.8,16" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+      </svg>`,
+      "nav-logs": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55"/>
+        <polyline points="7.6 10 10.5 12.3 7.6 14.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="12.4" y1="14.6" x2="16.4" y2="14.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="17.6" cy="7.2" r="0.9" fill="#f1f5f9"/>
+      </svg>`,
+      "title-overview": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="12,2.6 20.4,12 12,21.4 3.6,12" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <polygon points="12,6.4 16.8,12 12,17.6 7.2,12" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.2" stroke-linejoin="round"/>
+        <circle cx="12" cy="12" r="1.4" fill="#f1f5f9"/>
+      </svg>`,
+      "card-health": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 3.2l7.2 3.2v5.4c0 4.7-3.1 8-7.2 9.4-4.1-1.4-7.2-4.7-7.2-9.4V6.4L12 3.2z" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <polyline points="8.8 12.2 11 14.4 15.4 9.8" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "card-token": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="12,2.8 19.6,8.8 16.4,20.4 7.6,20.4 4.4,8.8" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <polyline points="4.8,9 12,13.4 19.2,9" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.2"/>
+        <line x1="12" y1="13.4" x2="12" y2="20.2" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.2"/>
+      </svg>`,
+      "card-models": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="4" y="11.2" width="4" height="8.8" rx="1.4" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="10" y="5" width="4" height="15" rx="1.4" fill="currentColor" fill-opacity="0.20" stroke="currentColor" stroke-width="1.55"/>
+        <rect x="16" y="8.4" width="4" height="11.6" rx="1.4" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55"/>
+      </svg>`,
+      "card-keys": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="8,7.6 12.4,12 8,16.4 3.6,12" fill="currentColor" fill-opacity="0.15" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <path d="M12.4 12h8.2M17.4 12v3M19.8 12v2" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
+      </svg>`,
+      "card-cookie": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <polygon points="12,7.8 16.2,12 12,16.2 7.8,12" stroke="currentColor" stroke-opacity="0.6" stroke-width="1.2" stroke-linejoin="round"/>
+      </svg>`,
+      "card-think": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <circle cx="18.4" cy="5.6" r="1.3" fill="#f1f5f9"/>
+      </svg>`,
+      "card-terminal": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.4" y="4.5" width="17.2" height="15" rx="3" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <line x1="3.8" y1="8.5" x2="20.2" y2="8.5" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/>
+        <polyline points="7.6 11.8 10.2 13.9 7.6 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="12.2" y1="16" x2="16.2" y2="16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>`,
+      "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.6" y="4.6" width="16.8" height="14.8" rx="3.4" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55"/>
+        <path d="M6.8 12.2h2.5l1.5-3.2 2.1 6.2 1.5-3h2.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "kpi-ok": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <polyline points="8.4 12.3 10.9 14.8 15.8 9.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "kpi-retry": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M19 9.8A7.4 7.4 0 0 0 6.6 7L5 8.6M19.3 5v4.6h-4.6" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M5 14.2A7.4 7.4 0 0 0 17.4 17L19 15.4" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "kpi-err": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <polygon points="12,3.6 20.4,18.4 3.6,18.4" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/>
+        <path d="M12 9.6v4.2M12 16.2v0.3" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
       </svg>`
     }
   };

@@ -298,6 +298,7 @@ class ExpressSDKUpstream(BaseUpstream):
         prompt_func = partial(
             create_gemini_prompt,
             model_name=base_model_name,
+            allow_text_sig_cache=(not bool(synth_tool_name)),
         )
 
         from api_helpers import print_outbound_debug_report

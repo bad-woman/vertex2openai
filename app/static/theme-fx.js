@@ -6,12 +6,14 @@
   "use strict";
 
   const THEMES = [
-    { id: "sky-day", name: "晴空汽水", short: "晴空", mode: "day", eyecare: false, swatch: "swatch-sky-day", vt: "ripple", themeColor: "#dff3ff", shortDesc: "透亮玻璃", desc: "盛夏晴空玻璃汽水" },
+    { id: "sky-day", name: "晴空汽水", short: "晴空", mode: "day", eyecare: false, swatch: "swatch-sky-day", vt: "ripple", themeColor: "#dff3ff", shortDesc: "气泡玻璃", desc: "盛夏晴空玻璃汽水" },
     { id: "paper-day", name: "宣纸茶寮", short: "茶寮", mode: "day", eyecare: true, swatch: "swatch-paper-day", vt: "scroll", themeColor: "#e6dfd0", shortDesc: "茶纸低眩", desc: "宋韵宣纸 · 白天护眼" },
     { id: "pop-day", name: "潮玩波普", short: "波普", mode: "day", eyecare: false, swatch: "swatch-pop-day", vt: "slash", themeColor: "#fff5ce", shortDesc: "印刷撞色", desc: "孔版印刷潮玩海报" },
+    { id: "glass-day", name: "冰川琉璃", short: "冰川", mode: "day", eyecare: false, swatch: "swatch-glass-day", vt: "lens", themeColor: "#eef2f7", shortDesc: "银白琉璃", desc: "极简银白光学液态玻璃" },
     { id: "star-night", name: "极夜星图", short: "星图", mode: "night", eyecare: false, swatch: "swatch-star-night", vt: "ripple", themeColor: "#060c18", shortDesc: "精密星盘", desc: "极夜寒空天文星图" },
     { id: "lacquer-night", name: "黑漆绯金", short: "绯金", mode: "night", eyecare: false, swatch: "swatch-lacquer-night", vt: "scroll", themeColor: "#10090c", shortDesc: "大漆嵌金", desc: "中式大漆海棠嵌金" },
-    { id: "vinyl-night", name: "午夜黑胶", short: "黑胶", mode: "night", eyecare: true, swatch: "swatch-vinyl-night", vt: "iris", themeColor: "#171411", shortDesc: "低蓝黑胶", desc: "低蓝光黑胶 · 黑夜护眼" }
+    { id: "vinyl-night", name: "午夜黑胶", short: "黑胶", mode: "night", eyecare: true, swatch: "swatch-vinyl-night", vt: "iris", themeColor: "#171411", shortDesc: "低蓝黑胶", desc: "低蓝光黑胶 · 黑夜护眼" },
+    { id: "glass-night", name: "曜石流光", short: "曜石", mode: "night", eyecare: false, swatch: "swatch-glass-night", vt: "lens", themeColor: "#0c0e12", shortDesc: "钛银黑曜", desc: "极简石墨钛银液态玻璃" }
   ];
 
   const LEGACY_MAP = {
@@ -812,6 +814,40 @@
       </svg>`;
     }
 
+    /* ── 7) 冰川琉璃 (Day Minimalist Optical Crystal): subtle platinum-silver optical caustic arcs & cut-quartz facets ── */
+    if (th === "glass-day") {
+      return `<svg class="fx-scene-svg" viewBox="0 0 1100 240" preserveAspectRatio="xMaxYMin slice" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="tfx_gdArc" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
+            <stop offset="55%" stop-color="#b8cce0" stop-opacity="0.36"/>
+            <stop offset="100%" stop-color="#89a8c4" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="M620 168 Q810 18 1060 92" stroke="url(#tfx_gdArc)" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M680 188 Q852 56 1084 128" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.1" stroke-linecap="round"/>
+        <polygon points="866,28 928,62 904,126 836,96" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff" stroke-opacity="0.78" stroke-width="1.1"/>
+        <line x1="866" y1="28" x2="904" y2="126" stroke="#8aa6c2" stroke-opacity="0.26" stroke-width="0.9"/>
+      </svg>`;
+    }
+
+    /* ── 8) 曜石流光 (Night Minimalist Graphite-Obsidian): subtle brushed titanium caustic ribbon & dark crystal facet ── */
+    if (th === "glass-night") {
+      return `<svg class="fx-scene-svg" viewBox="0 0 1100 240" preserveAspectRatio="xMaxYMin slice" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="tfx_gnArc" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#e2e8f0" stop-opacity="0.52"/>
+            <stop offset="55%" stop-color="#94a3b8" stop-opacity="0.20"/>
+            <stop offset="100%" stop-color="#475569" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="M624 166 Q816 20 1064 94" stroke="url(#tfx_gnArc)" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M688 188 Q858 58 1086 130" stroke="#e2e8f0" stroke-opacity="0.24" stroke-width="1" stroke-linecap="round"/>
+        <polygon points="874,26 934,68 896,130 838,88" fill="#cbd5e1" fill-opacity="0.06" stroke="#e2e8f0" stroke-opacity="0.32" stroke-width="1"/>
+        <line x1="874" y1="26" x2="896" y2="130" stroke="#94a3b8" stroke-opacity="0.20" stroke-width="0.85"/>
+      </svg>`;
+    }
+
     return "";
   }
 
@@ -1035,6 +1071,81 @@
         </svg>`;
     }
 
+    if (th === "glass-day") {
+      /* Sculpted Silver-Alabaster & Cool Platinum-Frost Silk Waves (Neutral optical crystal — clearly distinct from sky-day cyan) */
+      return `
+        <svg class="fx-bg-svg fx-caustic-canvas" viewBox="0 0 900 1200" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="tfx_gdW1" x1="0" y1="0" x2="1" y2="0.8">
+              <stop offset="0%" stop-color="#8faac6" stop-opacity="0.44"/>
+              <stop offset="48%" stop-color="#c4d6e8" stop-opacity="0.48"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.86"/>
+            </linearGradient>
+            <linearGradient id="tfx_gdW2" x1="1" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#7696b6" stop-opacity="0.34"/>
+              <stop offset="52%" stop-color="#b4cde2" stop-opacity="0.36"/>
+              <stop offset="100%" stop-color="#eef3f9" stop-opacity="0.18"/>
+            </linearGradient>
+            <linearGradient id="tfx_gdW3" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stop-color="#96b4cf" stop-opacity="0.38"/>
+              <stop offset="55%" stop-color="#c8d8ea" stop-opacity="0.44"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0.90"/>
+            </linearGradient>
+            <linearGradient id="tfx_gdCrest" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+              <stop offset="46%" stop-color="#ffffff" stop-opacity="0.96"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <g class="fx-caustic-drift">
+            <path d="M-130 250 C120 75, 440 315, 990 55 L990 340 C520 510, 190 275, -130 455 Z" fill="url(#tfx_gdW1)"/>
+            <path d="M-90 605 C220 410, 560 725, 990 420 L990 645 C580 905, 240 600, -90 790 Z" fill="url(#tfx_gdW2)"/>
+            <path d="M-110 955 C205 790, 545 1045, 990 820 L990 1200 L-110 1200 Z" fill="url(#tfx_gdW3)"/>
+            <path d="M-60 288 C175 120, 480 335, 960 110" stroke="url(#tfx_gdCrest)" stroke-width="11" stroke-linecap="round"/>
+            <path d="M-40 642 C250 455, 580 740, 960 462" stroke="url(#tfx_gdCrest)" stroke-width="9" stroke-linecap="round" opacity="0.86"/>
+            <path d="M-40 986 C225 842, 560 1052, 960 862" stroke="url(#tfx_gdCrest)" stroke-width="8" stroke-linecap="round" opacity="0.90"/>
+          </g>
+        </svg>`;
+    }
+
+    if (th === "glass-night") {
+      /* Sculpted Smoked Graphite-Obsidian & Brushed Titanium-Silver Liquid Silk Waves (Neutral monochrome titanium — zero navy tint) */
+      return `
+        <svg class="fx-bg-svg fx-caustic-canvas" viewBox="0 0 900 1200" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="tfx_gnW1" x1="0" y1="0" x2="1" y2="0.8">
+              <stop offset="0%" stop-color="#525b6a" stop-opacity="0.42"/>
+              <stop offset="48%" stop-color="#9aa4b4" stop-opacity="0.34"/>
+              <stop offset="100%" stop-color="#e5ebf3" stop-opacity="0.18"/>
+            </linearGradient>
+            <linearGradient id="tfx_gnW2" x1="1" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#758091" stop-opacity="0.34"/>
+              <stop offset="52%" stop-color="#333944" stop-opacity="0.38"/>
+              <stop offset="100%" stop-color="#101318" stop-opacity="0.10"/>
+            </linearGradient>
+            <linearGradient id="tfx_gnW3" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stop-color="#39414e" stop-opacity="0.44"/>
+              <stop offset="52%" stop-color="#8b95a6" stop-opacity="0.30"/>
+              <stop offset="100%" stop-color="#dde4ee" stop-opacity="0.22"/>
+            </linearGradient>
+            <linearGradient id="tfx_gnCrest" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+              <stop offset="44%" stop-color="#d5dde8" stop-opacity="0.54"/>
+              <stop offset="68%" stop-color="#f8fafc" stop-opacity="0.72"/>
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <g class="fx-caustic-drift">
+            <path d="M-130 270 C130 85, 445 325, 990 68 L990 335 C520 520, 190 288, -130 468 Z" fill="url(#tfx_gnW1)"/>
+            <path d="M-90 618 C220 428, 560 738, 990 428 L990 652 C580 912, 240 608, -90 798 Z" fill="url(#tfx_gnW2)"/>
+            <path d="M-110 958 C210 790, 550 1050, 990 828 L990 1200 L-110 1200 Z" fill="url(#tfx_gnW3)"/>
+            <path d="M-50 296 C180 132, 480 338, 960 118" stroke="url(#tfx_gnCrest)" stroke-width="6.5" stroke-linecap="round"/>
+            <path d="M-40 648 C250 468, 580 744, 960 472" stroke="url(#tfx_gnCrest)" stroke-width="5.5" stroke-linecap="round" opacity="0.68"/>
+            <path d="M-40 994 C230 848, 560 1058, 960 868" stroke="url(#tfx_gnCrest)" stroke-width="6" stroke-linecap="round" opacity="0.72"/>
+          </g>
+        </svg>`;
+    }
+
     return "";
   }
 
@@ -1150,6 +1261,9 @@
         el.className = "fx-burst-p fx-burst-pop" + (i % 3 === 1 ? " alt" : (i % 3 === 2 ? " alt2" : ""));
         el.textContent = i % 2 ? "★" : "✦";
         el.style.setProperty("--bs", (10 + Math.random() * 4).toFixed(1) + "px");
+      } else if (th === "glass-day" || th === "glass-night") {
+        el.className = "fx-burst-p dot-p " + (th === "glass-day" ? "fx-burst-glass-day" : "fx-burst-glass-night") + (i % 2 ? " alt" : "");
+        el.style.setProperty("--bs", (6 + Math.random() * 4).toFixed(1) + "px");
       } else {
         el.className = "fx-burst-p dot-p fx-burst-vinyl" + (i % 2 ? " alt" : "");
         el.style.setProperty("--bs", (5 + Math.random() * 3).toFixed(1) + "px");
@@ -1344,6 +1458,70 @@
         <path d="M611 30 L588 76 L578 86" stroke="#ddd5c7" stroke-opacity="0.72" stroke-width="2" stroke-linecap="round"/>
       </svg>`;
     }
+    if (theme === "glass-day") {
+      /* Architectural cut-quartz glacial crystal facets + drifting prism specular sweep */
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="hs_gd_f1" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+            <stop offset="55%" stop-color="#dce6f2" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#9cb4cc" stop-opacity="0.14"/>
+          </linearGradient>
+          <linearGradient id="hs_gd_f2" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.86"/>
+            <stop offset="100%" stop-color="#b8cce0" stop-opacity="0.16"/>
+          </linearGradient>
+          <linearGradient id="hs_gd_arc" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+            <stop offset="50%" stop-color="#ffffff" stop-opacity="0.95"/>
+            <stop offset="100%" stop-color="#8ca9c6" stop-opacity="0.22"/>
+          </linearGradient>
+        </defs>
+        <g class="hero-prism-gleam">
+          <path d="M368 148 Q486 24 636 46" stroke="url(#hs_gd_arc)" stroke-width="2" stroke-linecap="round"/>
+          <path d="M412 156 Q518 58 638 82" stroke="#ffffff" stroke-opacity="0.68" stroke-width="1.1" stroke-linecap="round"/>
+          <!-- Translucent glacial quartz crystal prism cluster (restrained & architectural) -->
+          <polygon points="528,16 588,42 566,118 502,88" fill="url(#hs_gd_f1)" stroke="#ffffff" stroke-opacity="0.92" stroke-width="1.25" stroke-linejoin="round"/>
+          <polygon points="574,28 624,58 602,134 552,102" fill="url(#hs_gd_f2)" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.1" stroke-linejoin="round"/>
+          <line x1="528" y1="16" x2="566" y2="118" stroke="#738fa8" stroke-opacity="0.26" stroke-width="0.95"/>
+          <line x1="502" y1="88" x2="588" y2="42" stroke="#ffffff" stroke-opacity="0.75" stroke-width="0.95"/>
+          <circle cx="528" cy="16" r="2.2" fill="#ffffff"/>
+          <circle cx="588" cy="42" r="1.8" fill="#ffffff" fill-opacity="0.9"/>
+        </g>
+      </svg>`;
+    }
+    if (theme === "glass-night") {
+      /* Architectural beveled smoked-obsidian crystal planes + razor-thin brushed titanium light arc */
+      return `<svg class="hero-stage-svg" viewBox="0 0 640 160" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="hs_gn_f1" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#e2e8f0" stop-opacity="0.18"/>
+            <stop offset="52%" stop-color="#647082" stop-opacity="0.08"/>
+            <stop offset="100%" stop-color="#141820" stop-opacity="0.22"/>
+          </linearGradient>
+          <linearGradient id="hs_gn_f2" x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#f1f5f9" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="#333b48" stop-opacity="0.06"/>
+          </linearGradient>
+          <linearGradient id="hs_gn_arc" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
+            <stop offset="52%" stop-color="#e2e8f0" stop-opacity="0.62"/>
+            <stop offset="100%" stop-color="#94a3b8" stop-opacity="0.12"/>
+          </linearGradient>
+        </defs>
+        <g class="hero-prism-gleam">
+          <path d="M372 148 Q490 22 636 46" stroke="url(#hs_gn_arc)" stroke-width="1.65" stroke-linecap="round"/>
+          <path d="M418 156 Q522 60 638 84" stroke="#cbd5e1" stroke-opacity="0.26" stroke-width="1" stroke-linecap="round"/>
+          <!-- Beveled obsidian diamond shards with specular titanium edge glints -->
+          <polygon points="534,14 590,52 558,124 504,84" fill="url(#hs_gn_f1)" stroke="#e2e8f0" stroke-opacity="0.36" stroke-width="1.15" stroke-linejoin="round"/>
+          <polygon points="578,28 626,66 596,136 550,98" fill="url(#hs_gn_f2)" stroke="#cbd5e1" stroke-opacity="0.26" stroke-width="1" stroke-linejoin="round"/>
+          <line x1="534" y1="14" x2="558" y2="124" stroke="#e2e8f0" stroke-opacity="0.22" stroke-width="0.9"/>
+          <line x1="504" y1="84" x2="590" y2="52" stroke="#94a3b8" stroke-opacity="0.20" stroke-width="0.85"/>
+          <circle cx="534" cy="14" r="1.9" fill="#f1f5f9" fill-opacity="0.88"/>
+          <circle cx="590" cy="52" r="1.5" fill="#e2e8f0" fill-opacity="0.72"/>
+        </g>
+      </svg>`;
+    }
     return "";
   }
 
@@ -1365,32 +1543,34 @@
     const nightIcon = `<svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 
     if (layout === "sheet") {
-      const card3 = (t) => {
+      const card4 = (t) => {
         const active = t.id === cur;
-        const ec = t.eyecare ? `<span class="eyecare-badge">护眼</span>` : "";
+        const metaInner = t.eyecare
+          ? `<span class="eyecare-badge">护眼</span>`
+          : `<span class="theme-card-sub">${t.shortDesc}</span>`;
         const ck = active
-          ? `<span class="theme-card-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>`
+          ? `<span class="theme-card-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>`
           : "";
         return `
-          <button type="button" class="theme-card-3 ${active ? "active" : ""}" aria-pressed="${active ? "true" : "false"}" title="${t.name}（${t.desc}）" onclick="setTheme('${t.id}', event)">
+          <button type="button" class="theme-card-3 theme-card-4 ${active ? "active" : ""}" aria-pressed="${active ? "true" : "false"}" title="${t.name}（${t.desc}）" onclick="setTheme('${t.id}', event)">
             ${ck}
             <span class="swatch swatch-lg ${t.swatch}" aria-hidden="true"></span>
             <span class="theme-card-title-row">
               <span class="theme-card-name">${t.name}</span>
             </span>
-            <span class="theme-card-meta-row">${ec}<span class="theme-card-sub">${t.shortDesc}</span></span>
+            <span class="theme-card-meta-row">${metaInner}</span>
           </button>`;
       };
-      const dayRow = THEMES.filter((t) => t.mode === "day").map(card3).join("");
-      const nightRow = THEMES.filter((t) => t.mode === "night").map(card3).join("");
+      const dayRow = THEMES.filter((t) => t.mode === "day").map(card4).join("");
+      const nightRow = THEMES.filter((t) => t.mode === "night").map(card4).join("");
       return `
         <div class="theme-group">
           <div class="theme-group-head">${dayIcon}<span>日间主题</span></div>
-          <div class="theme-row-3">${dayRow}</div>
+          <div class="theme-row-3 theme-row-4">${dayRow}</div>
         </div>
         <div class="theme-group">
           <div class="theme-group-head">${nightIcon}<span>夜间主题</span></div>
-          <div class="theme-row-3">${nightRow}</div>
+          <div class="theme-row-3 theme-row-4">${nightRow}</div>
         </div>`;
     }
 

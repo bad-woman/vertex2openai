@@ -583,7 +583,7 @@ class CallTraceTracker:
             )
         elif is_cookie:
             ch_txt = f"，正文共 <b>{out_chars:,}</b> 字符" if out_chars > 0 else ""
-            parts_det.append(f"Cookie 私有接口不回传 Token 统计{ch_txt}。")
+            parts_det.append(f"Cookie 通道本次未获取到 Token 统计{ch_txt}。")
 
         raw_fr_up = str(raw_finish_reason or "").strip().upper()
         if is_trunc:
