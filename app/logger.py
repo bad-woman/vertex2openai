@@ -37,7 +37,7 @@ class ProxyStats:
             self.retry_counts += 1
 
     def add_success(self):
-        """直接计一次成功请求（Cookie 通道不产生 token 统计行，成功数单独计入）。"""
+        """直接计一次成功请求（无 token 明细时仅计入成功次数）。"""
         with self.lock:
             self.success_requests += 1
 

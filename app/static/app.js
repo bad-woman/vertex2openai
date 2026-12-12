@@ -531,6 +531,54 @@
           return;
         }
 
+        /* 6b) 冰川琉璃: High-purity borosilicate crystal glass tap & harmonic droplet chime */
+        if (th === "glass-day") {
+          if (k === "theme") {
+            tone("sine", 1046.5, 1052, 0.24, 0.046, 0, 5200);
+            tone("sine", 1568.0, 1574, 0.26, 0.038, 0.036, 5600);
+            tone("sine", 2093.0, 2100, 0.30, 0.028, 0.074, 6200);
+            tone("sine", 3136.0, 3140, 0.22, 0.015, 0.108, 6800);
+          } else if (k === "toggle") {
+            tone("sine", 1318.5, 1661.2, 0.072, 0.044, 0, 5200);
+            tone("sine", 2637.0, 2640, 0.058, 0.018, 0.014, 6400);
+          } else if (k === "tab") {
+            tone("sine", 987.8, 1318.5, 0.090, 0.044, 0, 4800);
+            tone("sine", 1975.5, 1980, 0.074, 0.020, 0.018, 6000);
+          } else if (k === "main") {
+            tone("sine", 1174.7, 1568.0, 0.15, 0.046, 0, 5400);
+            tone("sine", 2349.3, 2354, 0.17, 0.024, 0.024, 6400);
+          } else {
+            /* Delicate crystal rim tap */
+            tone("sine", 1760, 1480, 0.046, 0.038, 0, 5600);
+            noise(0.006, 0.016, 0, "highpass", 4200, 5400, 1.4);
+          }
+          return;
+        }
+
+        /* 6c) 曜石流光: Resonant obsidian crystal harmonic ping & damped titanium chime */
+        if (th === "glass-night") {
+          if (k === "theme") {
+            tone("triangle", 392.0, 393, 0.30, 0.046, 0, 2400);
+            tone("sine", 587.3, 589, 0.32, 0.040, 0.038, 3200);
+            tone("sine", 880.0, 882, 0.34, 0.030, 0.076, 3800);
+            tone("sine", 1174.7, 1176, 0.28, 0.018, 0.112, 4400);
+          } else if (k === "toggle") {
+            tone("sine", 659.3, 880.0, 0.080, 0.044, 0, 3200);
+            tone("triangle", 1318.5, 1320, 0.060, 0.018, 0.016, 4000);
+          } else if (k === "tab") {
+            tone("triangle", 523.3, 659.3, 0.095, 0.044, 0, 2600);
+            tone("sine", 1046.5, 1048, 0.080, 0.020, 0.020, 3600);
+          } else if (k === "main") {
+            tone("triangle", 587.3, 784.0, 0.17, 0.048, 0, 3000);
+            tone("sine", 1174.7, 1176, 0.19, 0.024, 0.026, 4000);
+          } else {
+            /* Smoked obsidian glass touch */
+            tone("sine", 740, 587.3, 0.052, 0.038, 0, 3000);
+            noise(0.007, 0.016, 0, "bandpass", 2800, 2200, 1.8);
+          }
+          return;
+        }
+
         /* 6) 午夜黑胶: Hi-Fi toggle clunk, rotary detent & vinyl needle drop warm chord */
         if (k === "theme") {
           /* Vinyl crackle dust + warm low-passed Rhodes jazz chord (Amaj7) */
@@ -570,12 +618,82 @@
     if (sfxEnabled) playThemeSfx(currentTheme, "theme");
   };
 
-  /* Audio tactile feedback ONLY — routine clicks never spam confetti particles */
+  /* Audio tactile feedback + Theme Tap Feedback (Dual-Wave Liquid Glass Ripple/Jelly/Glint & M3 Tonal Ripple) */
   const SFX_CLICK_SEL = "button, summary.record-head, .channel-choice, .log-line, [role='tab']";
+  const LG_PRESS_SEL = "button, .channel-choice, .kpi-card, .theme-card-4, .seg-btn, .mob-tab, .mob-theme-pill-btn, .mob-sheet-toggle-btn";
+  const LG_GLINT_SEL = ".btn, .kpi-card, .theme-card-4, .channel-choice, .mob-theme-pill-btn, .mob-sheet-toggle-btn";
+  let lgTapHost = null;
+  function spawnThemeTapEffect(x, y, themeId, targetEl) {
+    if (document.documentElement.getAttribute("data-fx-paused") === "1") return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (typeof x !== "number" || typeof y !== "number" || (!x && !y)) return;
+    if (!lgTapHost) {
+      lgTapHost = document.createElement("div");
+      lgTapHost.className = "lg-tap-host";
+      lgTapHost.setAttribute("aria-hidden", "true");
+      document.body.appendChild(lgTapHost);
+    }
+    /* Cap concurrent ripples to keep low-end phones at locked 60fps even during rapid multi-tap */
+    while (lgTapHost.childElementCount >= 6) {
+      lgTapHost.firstElementChild.remove();
+    }
+    const isGlass = themeId === "glass-day" || themeId === "glass-night";
+    if (isGlass) {
+      const modeCls = themeId === "glass-day" ? "is-day" : "is-night";
+      const ring = document.createElement("span");
+      ring.className = "lg-tap-ring " + modeCls;
+      ring.style.left = x.toFixed(1) + "px";
+      ring.style.top = y.toFixed(1) + "px";
+      lgTapHost.appendChild(ring);
+      setTimeout(() => ring.remove(), 600);
+
+      const wave = document.createElement("span");
+      wave.className = "lg-tap-wave " + modeCls;
+      wave.style.left = x.toFixed(1) + "px";
+      wave.style.top = y.toFixed(1) + "px";
+      lgTapHost.appendChild(wave);
+      setTimeout(() => wave.remove(), 800);
+
+      /* Elastic liquid-jelly rebound + diagonal specular sheen on tapped glass surface */
+      if (targetEl && targetEl.classList) {
+        if (targetEl.matches && targetEl.matches(LG_PRESS_SEL)) {
+          targetEl.classList.remove("lg-liquid-press");
+          void targetEl.offsetWidth;
+          targetEl.classList.add("lg-liquid-press");
+          clearTimeout(targetEl._lgPressTimer);
+          targetEl._lgPressTimer = setTimeout(() => targetEl.classList.remove("lg-liquid-press"), 460);
+        }
+        if (targetEl.matches && targetEl.matches(LG_GLINT_SEL)) {
+          const oldGlint = targetEl.querySelector(":scope > .lg-glint-sweep");
+          if (oldGlint) oldGlint.remove();
+          const glint = document.createElement("span");
+          glint.className = "lg-glint-sweep";
+          glint.setAttribute("aria-hidden", "true");
+          targetEl.appendChild(glint);
+          setTimeout(() => glint.remove(), 540);
+        }
+      }
+      return;
+    }
+    const el = document.createElement("span");
+    el.className = "m3-tap-ripple";
+    el.style.left = x.toFixed(1) + "px";
+    el.style.top = y.toFixed(1) + "px";
+    lgTapHost.appendChild(el);
+    setTimeout(() => el.remove(), 400);
+  }
+  document.addEventListener("pointerdown", (e) => {
+    const isGlass = currentTheme === "glass-day" || currentTheme === "glass-night";
+    const el = e.target && e.target.closest
+      ? e.target.closest(isGlass ? (SFX_CLICK_SEL + ", .kpi-card, .glass-card, .page-header") : SFX_CLICK_SEL)
+      : null;
+    if (!el || el.disabled) return;
+    spawnThemeTapEffect(e.clientX, e.clientY, currentTheme, el);
+  }, { passive: true });
   document.addEventListener("click", (e) => {
     const el = e.target && e.target.closest ? e.target.closest(SFX_CLICK_SEL) : null;
     if (!el || el.disabled) return;
-    if (el.id === "sideSfxBtn" || el.id === "mobSfxBtn" || el.classList.contains("theme-chip")) return;
+    if (el.id === "sideSfxBtn" || el.id === "mobSfxBtn" || el.id === "mobSheetSfxBtn" || el.classList.contains("theme-chip") || el.classList.contains("theme-card-3")) return;
     const kind = el.hasAttribute("data-tab")
       ? "tab"
       : (el.classList.contains("btn-primary") ? "main" : "light");
@@ -771,6 +889,18 @@
         <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#d85d87" stroke-opacity="0.30" stroke-width="0.7"/>
         <circle cx="${cx}" cy="${cy}" r="39.5" fill="none" stroke="#d4af70" stroke-opacity="0.38" stroke-width="0.8"/>
       `;
+    } else if (currentTheme === "glass-day") {
+      /* Minimalist optical crystal specular outer & inner refraction hairlines */
+      donutDecor = `
+        <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="1.1"/>
+        <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#647c96" stroke-opacity="0.22" stroke-width="0.9"/>
+      `;
+    } else if (currentTheme === "glass-night") {
+      /* Minimalist smoked-obsidian titanium specular lens rings */
+      donutDecor = `
+        <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#e2e8f0" stroke-opacity="0.24" stroke-width="1"/>
+        <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="0.85"/>
+      `;
     } else {
       donutDecor = `
         <circle cx="${cx}" cy="${cy}" r="58" fill="none" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.4"/>
@@ -953,6 +1083,31 @@
                <circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.1" fill="#edf4ff"><title>${title}</title></circle>`
             : `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="5" fill="${col}" opacity="0.18"/>
                <circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.4" fill="${col}"><title>${title}</title></circle>`;
+        }).join("")}
+      `;
+    } else if (currentTheme === "glass-day" || currentTheme === "glass-night") {
+      /* 7) Optical Liquid Glass Luminous Hairline Spline + Crystal Lens Focal Node */
+      const isNightGlass = currentTheme === "glass-night";
+      const lineStroke = isNightGlass ? "#dce4f0" : "#1e4b6e";
+      const glowFill = isNightGlass ? "#cbd5e1" : "#3b6b94";
+      const dotCore = isNightGlass ? "#0f1217" : "#ffffff";
+      sparkEl.innerHTML = `
+        <defs>
+          <linearGradient id="lgSparkWash" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${glowFill}" stop-opacity="${isNightGlass ? "0.24" : "0.22"}"/>
+            <stop offset="100%" stop-color="${glowFill}" stop-opacity="0.0"/>
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${(h - 5).toFixed(1)}" x2="${w - padX}" y2="${(h - 5).toFixed(1)}" stroke="var(--border)" stroke-width="1"/>
+        <path d="${areaPath}" fill="url(#lgSparkWash)"/>
+        <path d="${linePath}" fill="none" stroke="${lineStroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        ${coords.map((p, i) => {
+          const isLast = i === coords.length - 1;
+          const title = `${escHtml(spArr[i].label || "")}：${fmtNum(pts[i])} 次请求`;
+          return isLast
+            ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="7" fill="${glowFill}" fill-opacity="0.22"/>
+               <circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.4" fill="${lineStroke}" stroke="#ffffff" stroke-opacity="${isNightGlass ? "0.85" : "0.95"}" stroke-width="1.3"><title>${title}</title></circle>`
+            : `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.4" fill="${dotCore}" stroke="${lineStroke}" stroke-opacity="0.72" stroke-width="1.3"><title>${title}</title></circle>`;
         }).join("")}
       `;
     } else {
@@ -3210,7 +3365,9 @@
       "pop-day": { open: "波普终端 · 在线", connecting: "波普终端 · 连接中…", error: "波普终端 · 自动重连中" },
       "star-night": { open: "极夜遥测 · 在线", connecting: "极夜遥测 · 连接中…", error: "极夜遥测 · 断线重连中" },
       "lacquer-night": { open: "漆阁实录 · 在线", connecting: "漆阁实录 · 连接中…", error: "漆阁实录 · 断线重连中" },
-      "vinyl-night": { open: "黑胶监听 · 在线", connecting: "黑胶监听 · 连接中…", error: "黑胶监听 · 断线重连中" }
+      "vinyl-night": { open: "黑胶监听 · 在线", connecting: "黑胶监听 · 连接中…", error: "黑胶监听 · 断线重连中" },
+      "glass-day": { open: "琉璃遥测 · 在线", connecting: "琉璃遥测 · 连接中…", error: "琉璃遥测 · 自动重连中" },
+      "glass-night": { open: "曜石流光 · 在线", connecting: "曜石流光 · 连接中…", error: "曜石流光 · 自动重连中" }
     };
     const pack = labelMap[currentTheme] || labelMap["sky-day"];
     if (st) st.textContent = pack[sseStatus] || pack.connecting;
@@ -3538,6 +3695,18 @@
       if (on) b.setAttribute("aria-current", "page");
       else b.removeAttribute("aria-current");
     });
+    const mobNav = document.querySelector(".mobile-bottom-nav");
+    if (mobNav) {
+      mobNav.style.setProperty("--mob-tab-idx", String(TAB_ORDER[tab] || 0));
+      const droplet = $("mobNavDroplet");
+      if (droplet && prevTab !== tab && (currentTheme === "glass-day" || currentTheme === "glass-night")) {
+        droplet.classList.remove("is-morphing");
+        void droplet.offsetWidth;
+        droplet.classList.add("is-morphing");
+        clearTimeout(droplet._lgMorphTimer);
+        droplet._lgMorphTimer = setTimeout(() => droplet.classList.remove("is-morphing"), 440);
+      }
+    }
     refreshDirtyState();
     syncMobileTermLock();
     if (typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());

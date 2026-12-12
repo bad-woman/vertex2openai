@@ -1223,7 +1223,7 @@ async def _chunk_openai_response_dict_for_sse(
     yield "data: [DONE]\n\n"
 
 
-def _prepend_prefill(openai_dict: Dict[str, Any], prefill_text: str, *, cache_model: str = "", allow_text_sig_cache: bool = False) -> Dict[str, Any]:
+def _prepend_prefill(openai_dict: Dict[str, Any], prefill_text: str) -> Dict[str, Any]:
     if not prefill_text:
         return openai_dict
     try:
@@ -1232,14 +1232,7 @@ def _prepend_prefill(openai_dict: Dict[str, Any], prefill_text: str, *, cache_mo
             if not isinstance(msg, dict) or msg.get("tool_calls"):
                 continue
             existing = msg.get("content") or ""
-            merged_content = prefill_text + strip_prefill_overlap(prefill_text, existing)
-            msg["content"] = merged_content
-            if allow_text_sig_cache and cache_model and "data:image/" not in merged_content:
-                google_ex = ((msg.get("extra_content") or {}).get("google") or {})
-                sig_val = google_ex.get("thought_signature")
-                sig_part = google_ex.get("thought_signature_part") or "text"
-                if sig_val and sig_part in ("text", "signature_only"):
-                    text_signature_store.put(cache_model, merged_content, sig_val, sig_part)
+            msg["content"] = prefill_text + strip_prefill_overlap(prefill_text, existing)
     except Exception:
         pass
     return openai_dict
@@ -2093,6 +2086,7 @@ async def execute_unified_completion(
                                     exp_req_obj.model,
                                     synthetic_tool_name=synth_tool_name,
                                     prefill_text=prefill_text,
+                                    allow_text_sig_cache=(not bool(synth_tool_name) and not sandbox_downgraded),
                                 )
                                 _ch0 = (openai_response_dict.get("choices") or [{}])[0]
                                 _msg0 = _ch0.get("message") or {}
@@ -2107,12 +2101,7 @@ async def execute_unified_completion(
                                         thoughts_tk=usage_info["thoughts_tokens"],
                                         initial_prompt_tk=usage_info.get("initial_prompt_tokens", 0),
                                     )
-                                _prepend_prefill(
-                                    openai_response_dict,
-                                    prefill_text,
-                                    cache_model=exp_req_obj.model,
-                                    allow_text_sig_cache=(not synth_tool_name),
-                                )
+                                _prepend_prefill(openai_response_dict, prefill_text)
 
                                 _fin0 = _ch0.get("finish_reason") or "stop"
                                 _has_tc0 = bool(_msg0.get("tool_calls"))
@@ -2533,7 +2522,12 @@ async def execute_unified_completion(
                                         _stream_chars = (len(prefill_text) if prefill_text else 0) + _gen_only_chars
 
                                         if (
-                                            not tool_indexer.has_synthetic_hit(0)
+                                            not synth_tool_name
+                                            and not sandbox_downgraded
+                                            and not tool_indexer.has_synthetic_hit(0)
+                                            and not prefill_text
+                                            and last_finish_reason_str == "stop"
+                                            and not silent_eof_warning
                                             and not tool_indexer.has_tool_calls(0)
                                             and not tool_indexer._pending_images.get(0)
                                             and "data:image/" not in _gen_only_text
@@ -2543,10 +2537,6 @@ async def execute_unified_completion(
                                             _c_part = _g_cache.get("thought_signature_part") or "text"
                                             if _c_sig and _c_part in ("text", "signature_only"):
                                                 text_signature_store.put(exp_req_obj.model, _gen_only_text, _c_sig, _c_part)
-                                                if prefill_text:
-                                                    _delivered_txt = prefill_text + strip_prefill_overlap(prefill_text, _gen_only_text)
-                                                    if _delivered_txt != _gen_only_text:
-                                                        text_signature_store.put(exp_req_obj.model, _delivered_txt, _c_sig, _c_part)
 
                                         final_p_tk, final_th_tk, final_out_tk, final_t_tk = _reconcile_usage_counts(
                                             raw_p_max,
@@ -3079,6 +3069,7 @@ async def execute_unified_completion(
                         exp_req_obj.model,
                         synthetic_tool_name=synth_tool_name,
                         prefill_text=prefill_text,
+                        allow_text_sig_cache=(not bool(synth_tool_name) and not sandbox_downgraded),
                     )
                     _ns_ch0 = (openai_response_content.get("choices") or [{}])[0]
                     _ns_msg0 = _ns_ch0.get("message") or {}
@@ -3093,12 +3084,7 @@ async def execute_unified_completion(
                             thoughts_tk=usage_info_ns["thoughts_tokens"],
                             initial_prompt_tk=usage_info_ns.get("initial_prompt_tokens", 0),
                         )
-                    _prepend_prefill(
-                        openai_response_content,
-                        prefill_text,
-                        cache_model=exp_req_obj.model,
-                        allow_text_sig_cache=(not synth_tool_name),
-                    )
+                    _prepend_prefill(openai_response_content, prefill_text)
                     if app_state.get_setting("debug_outbound", False):
                         print(f"🔎 [Express 响应原始结构] {sampler.dump()}")
                     _ns_fin0 = _ns_ch0.get("finish_reason") or "stop"
