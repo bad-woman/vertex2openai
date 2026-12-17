@@ -148,6 +148,8 @@ def get_profile(model_name: str) -> Dict[str, Any]:
 
     # ---- 生图模型 ----
     if "image" in name or "nano-banana" in name:
+        m_img = re.search(r"gemini-(\d+)(?:\.(\d+))?", name)
+        img_major = int(m_img.group(1)) if m_img else 3
         is_nano = "nano-banana" in name
         is_lite = "flash-lite" in name
         is_flash = "flash" in name
@@ -167,10 +169,15 @@ def get_profile(model_name: str) -> Dict[str, Any]:
             sizes = {"1K", "2K", "4K"}
             thinking_levels = {"high"}
             aspect_ratios = _IMAGE_ARS_PRO
+        if img_major < 3:
+            img_thinking_kind = None
+            thinking_levels = set()
+        else:
+            img_thinking_kind = "level"
         profile = {
             "family": "image",
             "is_image": True,
-            "thinking_kind": "level",
+            "thinking_kind": img_thinking_kind,
             "thinking_levels": thinking_levels,
             "default_level": None,
             "allowed_sampling": set(),
@@ -183,19 +190,25 @@ def get_profile(model_name: str) -> Dict[str, Any]:
         }
         return _apply_config_capability_override(profile, name)
 
-    # ---- 文本 / 多模态（Gemini 3.x / 4.x）----
+    # ---- 文本 / 多模态（Gemini 2.x / 3.x / 4.x）----
     m = re.search(r"gemini-(\d+)(?:\.(\d+))?", name)
     major = int(m.group(1)) if m else 4
     minor = int(m.group(2)) if (m and m.group(2)) else 0
     is_pro = bool(re.search(r"(?:^|-)pro(?:$|-)", name))
     family = f"g{major}"
 
-    levels = {"low", "medium", "high"}
-    # 内置兜底：4-hydrogen / 4-neon 支持 xhigh；4-argon / 4-carbon 等保持在 high 内（也可由 vertexModels.json 分类覆盖）
-    if major >= 4 and any(k in name for k in _G4_XHIGH_FALLBACK_KEYWORDS):
-        levels = levels | {"xhigh"}
-    if _supports_minimal(major, minor, is_pro):
-        levels = levels | {"minimal"}
+    if major < 3:
+        # Gemini 2.x 不支持 3.x/4.x 的 thinking_level：2.5 仅透传 include_thoughts，更早版本不下发 thinking_config
+        thinking_kind = "toggle" if (major == 2 and minor >= 5) else None
+        levels = set()
+    else:
+        thinking_kind = "level"
+        levels = {"low", "medium", "high"}
+        # 内置兜底：4-hydrogen / 4-neon 支持 xhigh；4-argon / 4-carbon 等保持在 high 内（也可由 vertexModels.json 分类覆盖）
+        if major >= 4 and any(k in name for k in _G4_XHIGH_FALLBACK_KEYWORDS):
+            levels = levels | {"xhigh"}
+        if _supports_minimal(major, minor, is_pro):
+            levels = levels | {"minimal"}
 
     allowed = set(SAMPLING_KEYS)
     allowed.discard("candidate_count")
@@ -213,7 +226,7 @@ def get_profile(model_name: str) -> Dict[str, Any]:
     profile = {
         "family": family,
         "is_image": False,
-        "thinking_kind": "level",
+        "thinking_kind": thinking_kind,
         "thinking_levels": levels,
         # default_level=None：选「自动」档位时不强塞猜测档位，直接交由 Google 上游采用官方原生默认思考强度
         "default_level": None,
@@ -296,6 +309,9 @@ def resolve_thinking(model_name: str, request: Any, settings: Dict[str, Any],
 
     req_effort = None if ignore_client else (_effort(request) or inline_lv)
     include_thoughts = not suppress
+
+    if prof["thinking_kind"] == "toggle":
+        return {"mode": "toggle", "level": None, "include_thoughts": include_thoughts}
 
     levels = prof["thinking_levels"]
     if suppress:

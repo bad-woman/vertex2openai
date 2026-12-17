@@ -362,9 +362,9 @@ def _build_thinking_config(model_name: str, request: OpenAIRequest,
     settings = app_state.get_effective_settings(model_name)
     probe_name = getattr(request, "model", None) or model_name
     t = mc.resolve_thinking(probe_name, request, settings, prefill_active=prefill_active)
-    if t.get("mode") == "level":
+    if t.get("mode") in ("level", "toggle"):
         cfg: dict = {"includeThoughts": t.get("include_thoughts", True)}
-        if t.get("level"):
+        if t.get("mode") == "level" and t.get("level"):
             cfg["thinkingLevel"] = t["level"].upper()
         return cfg
     return None
