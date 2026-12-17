@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 import config
 import express_key_probe
@@ -80,8 +81,28 @@ async def lifespan(app: FastAPI):
         resumable_store.cancel_all_pumps()
 
 
+_SSE_SKIP_GZIP_PATHS = ("/v1/chat/completions", "/stream-logs", "/api/lab/run")
+
+
+class _SSESafeGZipMiddleware:
+    """仅压缩常规 JSON 与静态资源，显式跳过 SSE 流式路径以杜绝分片缓冲延迟。"""
+
+    def __init__(self, app, minimum_size: int = 500, compresslevel: int = 5):
+        self.app = app
+        self._gzip = GZipMiddleware(app, minimum_size=minimum_size, compresslevel=compresslevel)
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            path = str(scope.get("path") or "")
+            if any(path == p or path.endswith(p) for p in _SSE_SKIP_GZIP_PATHS):
+                await self.app(scope, receive, send)
+                return
+        await self._gzip(scope, receive, send)
+
+
 app = FastAPI(title="agentplatform2api", lifespan=lifespan)
 
+app.add_middleware(_SSESafeGZipMiddleware, minimum_size=500, compresslevel=5)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

@@ -228,15 +228,40 @@ async def get_stats_api(
     return JSONResponse(content=stats.get_json_stats(range_key=rk))
 
 
+@router.get("/api/stats/model/{model_name:path}")
+async def get_model_detail_stats_api(
+    model_name: str,
+    range_: str = Query("today", alias="range"),
+    _auth: bool = Depends(require_auth),
+):
+    rk = range_ if range_ in ("today", "7d", "all") else "all"
+    recent = call_recorder.get_model_recent(model_name, range_key=rk, limit=30)
+    data = metrics_store.get_model_detail_stats(model_name, range_key=rk, recent_records=recent)
+    return JSONResponse(content=data)
+
+
 @router.get("/api/records")
-async def get_call_records_api(_auth: bool = Depends(require_auth)):
-    return JSONResponse(content=call_recorder.get_payload())
+async def get_call_records_api(
+    limit: int = Query(30, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    group: str = Query("all"),
+    model: str = Query(""),
+    _auth: bool = Depends(require_auth),
+):
+    return JSONResponse(
+        content=call_recorder.get_payload(
+            limit=limit,
+            offset=offset,
+            group=group,
+            model=model,
+        )
+    )
 
 
 @router.post("/api/records/clear")
 async def clear_call_records_api(_auth: bool = Depends(require_auth)):
     call_recorder.clear()
-    return JSONResponse(content=call_recorder.get_payload())
+    return JSONResponse(content=call_recorder.get_payload(limit=30, offset=0))
 
 
 @router.get("/api/live")
@@ -279,13 +304,17 @@ class ModeSetting(BaseModel):
 @router.get("/api/settings/runtime")
 async def get_runtime_settings(_auth: bool = Depends(require_auth)):
     cookie = app_state.get_google_cookie()
+    ck_stats = metrics_store.get_cookie_stats()
     return JSONResponse(
         content={
             "use_web_proxy": app_state.is_web_proxy_enabled(),
             "google_cookie": mask_cookie(cookie),
             "google_cookie_configured": bool(cookie),
             "google_project_id": app_state.get_project_id(),
-            "cookie_hits": metrics_store.get_cookie_hits(),
+            "cookie_hits": int(ck_stats.get("ok", 0)),
+            "cookie_ok": int(ck_stats.get("ok", 0)),
+            "cookie_err": int(ck_stats.get("err", 0)),
+            "cookie_legacy_hits": int(ck_stats.get("legacy_hits", 0)),
         }
     )
 
@@ -373,22 +402,35 @@ class KeyProjectBody(BaseModel):
 
 def _express_keys_payload() -> dict:
     records = app_state.get_express_keys()
-    hits_map = metrics_store.get_key_hits_map()
+    stats_map = metrics_store.get_key_stats_map()
     enriched = []
-    total_hits = 0
+    total_ok = 0
+    total_err = 0
+    total_legacy = 0
     for rec in records:
         item = dict(rec)
         fp = key_fingerprint(item.get("key", ""))
-        hits = int(hits_map.get(fp, 0)) if fp else 0
+        st = stats_map.get(fp) if fp else None
+        ok_cnt = int(st.get("ok", 0)) if st else 0
+        err_cnt = int(st.get("err", 0)) if st else 0
+        legacy_cnt = int(st.get("legacy_hits", 0)) if st else 0
         item["key_fp"] = fp
-        item["hits"] = hits
-        total_hits += hits
+        item["hits"] = ok_cnt
+        item["ok_count"] = ok_cnt
+        item["err_count"] = err_cnt
+        item["legacy_hits"] = legacy_cnt
+        total_ok += ok_cnt
+        total_err += err_cnt
+        total_legacy += legacy_cnt
         enriched.append(item)
     return {
         "keys": enriched,
         "total": len(enriched),
         "enabled": sum(1 for r in enriched if r.get("enabled", True)),
-        "total_hits": total_hits,
+        "total_hits": total_ok,
+        "total_ok": total_ok,
+        "total_err": total_err,
+        "total_legacy_hits": total_legacy,
         "roundrobin": bool(app_state.get_setting("roundrobin", config.ROUNDROBIN)),
         "env_import_done": True,
     }
@@ -782,8 +824,9 @@ async def lab_run_api(body: LabRequestBody, request: Request, _auth: bool = Depe
                 data = {}
             if status >= 400:
                 err_msg = (data.get("error") or {}).get("message") if isinstance(data.get("error"), dict) else str(data)
-                diag = _diagnose_lab_error(status, err_msg or f"HTTP {status}", str(run_meta.get("channel") or primary_ch))
-                yield _ev({"type": "error", "code": status, "message": err_msg or f"HTTP {status}", "diagnosis": diag, "meta": run_meta})
+                admin_err = str(run_meta.get("admin_error_message") or err_msg or f"HTTP {status}")
+                diag = _diagnose_lab_error(status, admin_err, str(run_meta.get("channel") or primary_ch))
+                yield _ev({"type": "error", "code": status, "message": admin_err, "diagnosis": diag, "meta": run_meta})
                 return
 
             ch0 = (data.get("choices") or [{}])[0]
@@ -839,11 +882,12 @@ async def lab_run_api(body: LabRequestBody, request: Request, _auth: bool = Depe
                             err_o = obj["error"]
                             e_code = int(err_o.get("code") or 500) if isinstance(err_o, dict) else 500
                             e_msg = err_o.get("message") if isinstance(err_o, dict) else str(err_o)
-                            diag = _diagnose_lab_error(e_code, e_msg, str(run_meta.get("channel") or primary_ch))
+                            admin_err = str(run_meta.get("admin_error_message") or e_msg or f"HTTP {e_code}")
+                            diag = _diagnose_lab_error(e_code, admin_err, str(run_meta.get("channel") or primary_ch))
                             yield _ev({
                                 "type": "error",
                                 "code": e_code,
-                                "message": e_msg,
+                                "message": admin_err,
                                 "diagnosis": diag,
                                 "meta": run_meta,
                             })

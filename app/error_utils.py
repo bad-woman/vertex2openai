@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 import httpx
 
@@ -40,8 +41,193 @@ def _mask_key_short(key: str) -> str:
     return f"{k[:6]}…{k[-4:]}"
 
 
-def create_openai_error_response(status_code: int, message: str, error_type: str) -> Dict[str, Any]:
-    safe_message = re.sub(r"([?&]key=)[^&\s'\"]+", r"\1***HIDDEN_API_KEY***", message)
+def redact_sensitive_text(text: str, *, hide_projects: bool = True) -> str:
+    """全面脱敏敏感凭据、代理地址、私有端点与（可选）GCP 项目标识。"""
+    s = str(text or "")
+    if not s:
+        return ""
+
+    # 1. URL 查询参数里的密钥
+    s = re.sub(r"([?&](?:key|api_key|apikey|token|access_token)=)[^&\s'\"<>]+", r"\1***", s, flags=re.IGNORECASE)
+    # 2. 常见云密钥 / Bearer / SAPISIDHASH / Google Cookie 值
+    s = re.sub(r"\bAQ\.[A-Za-z0-9._-]{10,}\b", "***", s)
+    s = re.sub(r"\bAIza[A-Za-z0-9_-]{20,}\b", "***", s)
+    s = re.sub(r"\bya29\.[A-Za-z0-9._-]{12,}\b", "***", s)
+    s = re.sub(r"\bsk-[A-Za-z0-9_-]{16,}\b", "***", s)
+    s = re.sub(
+        r"\b(?:Bearer|SAPISIDHASH|SAPISID1PHASH|SAPISID3PHASH)\s+[A-Za-z0-9._:/+=-]+",
+        "[auth-redacted]",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"\b(?:__Secure-[13]P(?:APISID|SID|SIDCC|PSID)|SAPISID|HSID|SSID|APISID|SID)=[^;\s'\"<>]+",
+        "[cookie-redacted]",
+        s,
+    )
+    # 3. 带账密的代理 URL 与已配置的 PROXY_URL 主机地址
+    s = re.sub(r"(?:https?|socks[45]h?)://[^\s'\"<>@]+@[^\s'\"<>]+", "[proxy-redacted]", s, flags=re.IGNORECASE)
+    raw_proxy = str(app_config.PROXY_URL or "").strip()
+    if raw_proxy:
+        s = s.replace(raw_proxy, "[proxy-redacted]")
+        try:
+            parsed_p = urlparse(raw_proxy)
+            if parsed_p.netloc:
+                s = s.replace(parsed_p.netloc, "[proxy-redacted]")
+            if parsed_p.hostname and parsed_p.hostname not in ("localhost", "127.0.0.1"):
+                s = s.replace(parsed_p.hostname, "[proxy-redacted]")
+        except Exception:
+            pass
+    # 4. 私有控制台上游地址与账单/控制台链接
+    s = re.sub(r"cloudconsole-pa\.clients6\.google\.com[^\s'\"<>]*", "[upstream-endpoint]", s, flags=re.IGNORECASE)
+    s = re.sub(r"https?://console\.(?:cloud|developers)\.google\.com[^\s'\"<>]*", "[console-url]", s, flags=re.IGNORECASE)
+
+    if hide_projects:
+        s = re.sub(r"projects/[^/\s'\"`<>\\]+", "projects/***", s, flags=re.IGNORECASE)
+        s = re.sub(r"([?&]project=)[^&\s'\"<>]+", r"\1***", s, flags=re.IGNORECASE)
+        s = re.sub(
+            r"\bproject(?:\s+id|\s+number)?\s*[:=#]\s*['\"`]?[A-Za-z0-9][A-Za-z0-9_-]{3,}['\"`]?",
+            "project ***",
+            s,
+            flags=re.IGNORECASE,
+        )
+        s = re.sub(r"第\s*#\d+\s*个\s*Express API Key（[^）]*）", "上游凭证", s)
+        s = re.sub(r"Express Key\s*#\d+(?:\s*\([^)]*\))?", "上游凭证", s)
+
+    return s
+
+
+def sanitize_public_error_message(status_code: int, message: str) -> str:
+    """将面向外部 OpenAI 客户端的错误文案做内外分流与严格脱敏，杜绝泄露内部凭证/项目/代理/通道实现。"""
+    code = int(status_code or 500)
+    raw = str(message or "").strip()
+    low = raw.lower()
+
+    if code == 499 or "请求已取消" in raw or "客户端已断开" in raw or "控制台手动中止" in raw:
+        return "请求已取消。"
+
+    if any(
+        k in low
+        for k in (
+            "提示词阶段拦截", "block_reason", "静默过滤", "prohibited_content",
+            "finish_reason=safety", "image_safety", "recitation", "blocklist",
+        )
+    ):
+        return "请求或回复被上游安全策略拦截，请调整提示词内容后重试。"
+
+    if any(
+        k in low
+        for k in (
+            "只返回了思考过程", "只返回了思考", "返回了空内容", "返回了空对象",
+            "未返回任何有效内容", "未返回图片或正文", "未返回任何内容",
+            "解码格式异常", "malformed_response", "malformed_function_call", "unexpected_tool_call",
+        )
+    ):
+        return "模型本次未输出有效正文（可能思考耗尽额度、返回空结果或格式异常），请重试或调整请求参数。"
+
+    # 代理/本地网络传输中断（避免透出 PROXY_URL / 内网 IP / 异常堆栈）
+    if any(
+        k in low
+        for k in (
+            "remoteprotocolerror", "connecterror", "readerror", "writeerror",
+            "proxyerror", "pooltimeout", "server disconnected", "connection reset",
+            "broken pipe", "all connection attempts failed", "tunnel connection failed",
+            "certificate verify failed", "studio 代理异常", "studio 代理请求异常",
+            "代理连接中断", "连接中断",
+        )
+    ):
+        return "上游网络连接中断，请稍后重试。"
+
+    # 服务端未配置凭证或凭证/计费/Cookie/私有签名等内部运维问题
+    if any(
+        k in low
+        for k in (
+            "未配置任何可用", "未配置 google", "未配置 cookie", "指定的 express api key 为空",
+        )
+    ):
+        return "服务暂未就绪（上游凭证未配置），请联系管理员处理。"
+
+    if code in (401, 403) or any(
+        k in low
+        for k in (
+            "api_key_invalid", "api key not valid", "unauthenticated",
+            "permission_denied", "aiplatform.endpoints.predict",
+            "requires billing", "billing to be enabled", "billing account", "billing_disabled",
+            "account_suspended", "consumer_invalid",
+            "cookie", "sapisid", "query_signature_not_found",
+            "凭证更换提醒", "通道与凭证", "cookie_auth.py",
+            "google_cookie", "google_project_id",
+            "has not been used in project", "service_disabled", "api has not been enabled",
+            "project not found", "gcp 项目", "studio 权限错误", "studio 鉴权",
+        )
+    ):
+        if code == 401 or any(k in low for k in ("api_key_invalid", "api key not valid", "unauthenticated", "cookie", "sapisid")):
+            return "上游服务鉴权异常（HTTP 401），请联系管理员处理。"
+        return "上游服务权限或计费配置异常（HTTP 403），请联系管理员处理。"
+
+    # 频率限制 / 配额耗尽
+    if code == 429 or any(k in low for k in ("resource_exhausted", "too many requests", "rate limit", "quota")):
+        return "上游服务当前繁忙或触发频率限制（HTTP 429），请稍后重试。"
+
+    # 404（保留无敏感信息的续传缓冲过期提示；其余统一不暴露项目与区域路径）
+    if code == 404 or ("not found" in low and ("publisher model" in low or "locations/" in low or "projects/" in low)):
+        if "未找到响应缓冲" in raw:
+            return "未找到对应的响应缓冲（可能已过期）。"
+        return "请求的模型不可用或不存在（HTTP 404），请检查模型名称。"
+
+    # 5xx 瞬时异常 / 超时
+    if code in (500, 502, 503, 504) or any(
+        k in low for k in ("unavailable", "overloaded", "deadline_exceeded", "上游响应超时", "服务内部错误", "服务繁忙")
+    ):
+        return f"上游服务暂时繁忙或响应异常（HTTP {code}），请稍后重试。"
+
+    # 400 客户端请求参数问题：保留对调用方有帮助的安全提示，剥离内部详情与控制台指引
+    if code == 400 or "invalid_argument" in low:
+        if "organization policy" in low or "allowedmodels" in low:
+            return "当前模型未开放访问权限（HTTP 400），请更换其他模型。"
+        if "model turn" in low or "预填充" in raw:
+            return "当前模型不支持以 assistant 消息结尾（HTTP 400），请调整消息顺序。"
+        if "thinking" in low or "思考档位" in raw:
+            return "当前模型不支持所请求的思考参数或思考档位冲突（HTTP 400）。"
+        if any(
+            k in low
+            for k in (
+                "tools[", "response_format", "must be a json object",
+                "maximum depth", "maximum node count", "serialized-size limit",
+                "circular reference", "unsupported json schema type", "must be an object",
+                "must be an array", "must be strings", "is not a valid json schema",
+            )
+        ):
+            return redact_sensitive_text(raw, hide_projects=True)[:400]
+        return "请求参数不被上游模型接受（HTTP 400），请检查请求格式与参数。"
+
+    # 兜底：彻底剥离上游 details、运维提示、控制台引导、HTML 页与敏感字段
+    cleaned = re.split(r"(?:\s*\|\s*(?:details=|详情[:：])|\n\n[👉💡]|【凭证更换提醒】)", raw, maxsplit=1)[0]
+    cleaned = re.sub(r"【[^】]*】\s*", "", cleaned)
+    cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = redact_sensitive_text(cleaned, hide_projects=True)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if (
+        not cleaned
+        or len(cleaned) > 260
+        or any(tok in cleaned.lower() for tok in ("traceback", "控制台", "大盘", "studio", "express", "batchgraphql", "{", "}"))
+    ):
+        return f"上游请求处理失败（HTTP {code}），请稍后重试。"
+    return cleaned
+
+
+def create_openai_error_response(
+    status_code: int,
+    message: str,
+    error_type: str,
+    *,
+    sanitize_public: bool = True,
+) -> Dict[str, Any]:
+    safe_message = (
+        sanitize_public_error_message(status_code, str(message or ""))
+        if sanitize_public
+        else redact_sensitive_text(str(message or ""), hide_projects=False)
+    )
     return {
         "error": {
             "message": safe_message,
@@ -139,9 +325,7 @@ def extract_upstream_error(e: Exception) -> tuple[int, str]:
         except Exception:
             pass
 
-    clean_msg = re.sub(
-        r"([?&]key=)[^&\s'\"]+", r"\1***HIDDEN_API_KEY***", str(clean_msg).strip() + extra_detail_str
-    )
+    clean_msg = redact_sensitive_text(str(clean_msg).strip() + extra_detail_str, hide_projects=False)
 
     if not isinstance(code, int) or not (400 <= code <= 599):
         low = f"{type(e).__name__} {status_str} {clean_msg}".lower()
@@ -222,9 +406,12 @@ def extract_retry_after_seconds(err: Any, msg: str = "") -> Optional[float]:
 
 
 def _describe_empty_gemini_response(response_obj: Any, model_to_call: str) -> str:
-    """当 Gemini 返回无有效正文的响应时，生成清晰的中文诊断详情。"""
+    """当 Gemini 返回无有效正文的响应时，生成清晰的中文诊断详情（剥离项目/区域路径前缀）。"""
+    short_model = str(model_to_call or "unknown").strip()
+    if "/models/" in short_model:
+        short_model = short_model.rsplit("/models/", 1)[-1]
     if response_obj is None:
-        return f"模型 {model_to_call} 返回了空对象（None）。"
+        return f"模型 {short_model} 返回了空对象（None）。"
 
     pf = getattr(response_obj, "prompt_feedback", None)
     if pf and getattr(pf, "block_reason", None):
@@ -234,7 +421,7 @@ def _describe_empty_gemini_response(response_obj: Any, model_to_call: str) -> st
 
     candidates = getattr(response_obj, "candidates", None) or []
     if not candidates:
-        return f"模型 {model_to_call} 未返回任何候选结果（candidates 为空，可能触发了静默过滤）。"
+        return f"模型 {short_model} 未返回任何候选结果（candidates 为空，可能触发了静默过滤）。"
 
     cand = candidates[0]
     fr = getattr(cand, "finish_reason", None)
@@ -242,7 +429,7 @@ def _describe_empty_gemini_response(response_obj: Any, model_to_call: str) -> st
     finish_msg = getattr(cand, "finish_message", None) or ""
 
     if any(r in fr_str.upper() for r in ("MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL")):
-        return f"模型 {model_to_call} 上游解码格式异常（finish_reason={fr_str} {finish_msg}）。"
+        return f"模型 {short_model} 上游解码格式异常（finish_reason={fr_str} {finish_msg}）。"
 
     parts = getattr(getattr(cand, "content", None), "parts", None) or []
     thought_chars = 0
@@ -252,14 +439,14 @@ def _describe_empty_gemini_response(response_obj: Any, model_to_call: str) -> st
 
     if thought_chars > 0:
         return (
-            f"模型 {model_to_call} 只返回了思考过程（共 {thought_chars} 字）、未输出任何正文"
+            f"模型 {short_model} 只返回了思考过程（共 {thought_chars} 字）、未输出任何正文"
             f"（finish_reason={fr_str} {finish_msg}）。"
             "这通常是因为原生思考在 HIGH 档位耗尽了输出额度或被截断，"
             "建议在控制台将「原生思考控制」设为「关闭原生思考」或调低思考档位。"
         )
 
     return (
-        f"模型 {model_to_call} 返回了空内容（候选数={len(candidates)}，Parts数={len(parts)}，"
+        f"模型 {short_model} 返回了空内容（候选数={len(candidates)}，Parts数={len(parts)}，"
         f"finish_reason={fr_str} {finish_msg}）。"
     )
 

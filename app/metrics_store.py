@@ -66,6 +66,16 @@ class MetricsStore:
                     pass
                 self._conn = None
 
+    @staticmethod
+    def _ensure_columns(conn: sqlite3.Connection, table: str, cols: Dict[str, str]) -> None:
+        existing = {
+            str(r["name"])
+            for r in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for col_name, col_ddl in cols.items():
+            if col_name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}")
+
     def _init_db(self) -> None:
         try:
             parent = os.path.dirname(self._db_path)
@@ -85,6 +95,7 @@ class MetricsStore:
                     req_total INTEGER NOT NULL DEFAULT 0,
                     req_ok INTEGER NOT NULL DEFAULT 0,
                     req_err INTEGER NOT NULL DEFAULT 0,
+                    req_trunc INTEGER NOT NULL DEFAULT 0,
                     retries INTEGER NOT NULL DEFAULT 0,
                     prompt_tk INTEGER NOT NULL DEFAULT 0,
                     cached_tk INTEGER NOT NULL DEFAULT 0,
@@ -94,6 +105,11 @@ class MetricsStore:
                     ttft_cnt INTEGER NOT NULL DEFAULT 0,
                     tps_sum REAL NOT NULL DEFAULT 0.0,
                     tps_cnt INTEGER NOT NULL DEFAULT 0,
+                    total_time_sum REAL NOT NULL DEFAULT 0.0,
+                    conn_time_sum REAL NOT NULL DEFAULT 0.0,
+                    think_time_sum REAL NOT NULL DEFAULT 0.0,
+                    body_time_sum REAL NOT NULL DEFAULT 0.0,
+                    time_cnt INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (day, model, channel)
                 );
 
@@ -101,7 +117,11 @@ class MetricsStore:
                     key_fp TEXT PRIMARY KEY,
                     channel TEXT NOT NULL,
                     hit_count INTEGER NOT NULL DEFAULT 0,
-                    last_hit_at REAL NOT NULL DEFAULT 0.0
+                    ok_count INTEGER NOT NULL DEFAULT 0,
+                    err_count INTEGER NOT NULL DEFAULT 0,
+                    last_hit_at REAL NOT NULL DEFAULT 0.0,
+                    last_ok_at REAL NOT NULL DEFAULT 0.0,
+                    last_err_at REAL NOT NULL DEFAULT 0.0
                 );
 
                 CREATE TABLE IF NOT EXISTS call_records (
@@ -111,6 +131,28 @@ class MetricsStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_call_records_created ON call_records(created_at DESC);
                 """
+            )
+            self._ensure_columns(
+                conn,
+                "daily_model_stats",
+                {
+                    "req_trunc": "INTEGER NOT NULL DEFAULT 0",
+                    "total_time_sum": "REAL NOT NULL DEFAULT 0.0",
+                    "conn_time_sum": "REAL NOT NULL DEFAULT 0.0",
+                    "think_time_sum": "REAL NOT NULL DEFAULT 0.0",
+                    "body_time_sum": "REAL NOT NULL DEFAULT 0.0",
+                    "time_cnt": "INTEGER NOT NULL DEFAULT 0",
+                },
+            )
+            self._ensure_columns(
+                conn,
+                "key_hits",
+                {
+                    "ok_count": "INTEGER NOT NULL DEFAULT 0",
+                    "err_count": "INTEGER NOT NULL DEFAULT 0",
+                    "last_ok_at": "REAL NOT NULL DEFAULT 0.0",
+                    "last_err_at": "REAL NOT NULL DEFAULT 0.0",
+                },
             )
             conn.commit()
             try:
@@ -122,9 +164,10 @@ class MetricsStore:
             self._conn = None
             print(f"⚠️ [统计持久化] SQLite 初始化失败（降级为纯内存统计）：{e}")
 
-    # ---------- Key / Cookie 命中次数 ----------
+    # ---------- Key / Cookie 成功与失败次数 ----------
 
     def record_key_hit(self, channel: str, raw_key: str = "") -> None:
+        """兼容保留接口：写入历史选择次数。常规请求链路已改用 record_key_outcome。"""
         ch = "cookie" if channel == "cookie" else "express"
         fp = COOKIE_HIT_FP if ch == "cookie" else key_fingerprint(raw_key)
         if not fp:
@@ -148,18 +191,76 @@ class MetricsStore:
             except Exception as e:
                 print(f"⚠️ [统计持久化] 写入凭证命中次数失败：{e}")
 
-    def get_key_hits_map(self) -> Dict[str, int]:
+    def record_key_outcome(self, channel: str, raw_key: str = "", *, success: bool) -> None:
+        """按非敏感指纹累加某把 Key 或 Cookie 的真实成功 / 失败次数（客户端取消 499 不记账）。"""
+        ch = "cookie" if channel == "cookie" else "express"
+        fp = COOKIE_HIT_FP if ch == "cookie" else key_fingerprint(raw_key)
+        if not fp:
+            return
+        now = time.time()
+        with self._lock:
+            if self._conn is None:
+                return
+            try:
+                if success:
+                    self._conn.execute(
+                        """
+                        INSERT INTO key_hits (key_fp, channel, ok_count, last_ok_at, last_hit_at)
+                        VALUES (?, ?, 1, ?, ?)
+                        ON CONFLICT(key_fp) DO UPDATE SET
+                            ok_count = ok_count + 1,
+                            last_ok_at = excluded.last_ok_at,
+                            last_hit_at = excluded.last_hit_at
+                        """,
+                        (fp, ch, now, now),
+                    )
+                else:
+                    self._conn.execute(
+                        """
+                        INSERT INTO key_hits (key_fp, channel, err_count, last_err_at)
+                        VALUES (?, ?, 1, ?)
+                        ON CONFLICT(key_fp) DO UPDATE SET
+                            err_count = err_count + 1,
+                            last_err_at = excluded.last_err_at
+                        """,
+                        (fp, ch, now),
+                    )
+                self._conn.commit()
+            except Exception as e:
+                print(f"⚠️ [统计持久化] 写入凭证成败次数失败：{e}")
+
+    def get_key_stats_map(self) -> Dict[str, Dict[str, Any]]:
         with self._lock:
             if self._conn is None:
                 return {}
             try:
-                rows = self._conn.execute("SELECT key_fp, hit_count FROM key_hits").fetchall()
-                return {str(r["key_fp"]): int(r["hit_count"] or 0) for r in rows}
+                rows = self._conn.execute(
+                    "SELECT key_fp, hit_count, ok_count, err_count, last_ok_at, last_err_at FROM key_hits"
+                ).fetchall()
+                out: Dict[str, Dict[str, Any]] = {}
+                for r in rows:
+                    out[str(r["key_fp"])] = {
+                        "ok": int(r["ok_count"] or 0),
+                        "err": int(r["err_count"] or 0),
+                        "legacy_hits": int(r["hit_count"] or 0),
+                        "last_ok_at": float(r["last_ok_at"] or 0.0),
+                        "last_err_at": float(r["last_err_at"] or 0.0),
+                    }
+                return out
             except Exception:
                 return {}
 
+    def get_key_hits_map(self) -> Dict[str, int]:
+        return {fp: int(st.get("ok", 0)) for fp, st in self.get_key_stats_map().items()}
+
+    def get_cookie_stats(self) -> Dict[str, Any]:
+        st = self.get_key_stats_map().get(COOKIE_HIT_FP)
+        if st:
+            return dict(st)
+        return {"ok": 0, "err": 0, "legacy_hits": 0, "last_ok_at": 0.0, "last_err_at": 0.0}
+
     def get_cookie_hits(self) -> int:
-        return int(self.get_key_hits_map().get(COOKIE_HIT_FP, 0))
+        return int(self.get_cookie_stats().get("ok", 0))
 
     # ---------- 单次调用落盘（明细 + 按日按模型聚合） ----------
 
@@ -193,7 +294,19 @@ class MetricsStore:
 
         req_ok = 1 if group == "ok" else 0
         req_err = 1 if group == "err" else 0
+        req_trunc = 1 if (group == "ok" and str(entry.get("badge_type") or "") == "trunc") else 0
         req_total = req_ok + req_err  # cancel (499) 不计入成败总账
+
+        tot_t_val = entry.get("total_time")
+        if group == "ok" and isinstance(tot_t_val, (int, float)) and tot_t_val > 0:
+            total_t_add = float(tot_t_val)
+            conn_t_add = max(0.0, float(entry.get("conn_time") or 0.0))
+            think_t_add = max(0.0, float(entry.get("think_time") or 0.0))
+            body_t_add = max(0.0, float(entry.get("body_time") or 0.0))
+            time_cnt = 1
+        else:
+            total_t_add = conn_t_add = think_t_add = body_t_add = 0.0
+            time_cnt = 0
 
         with self._lock:
             if self._conn is None:
@@ -204,20 +317,12 @@ class MetricsStore:
                     (ts, json.dumps(entry, ensure_ascii=False)),
                 )
                 row_id = int(cur.lastrowid or 0)
-                if row_id > 0:
-                    # 写回一致的持久化 ID 方便展开详情匹配
-                    entry_with_id = dict(entry)
-                    entry_with_id["id"] = row_id
-                    self._conn.execute(
-                        "UPDATE call_records SET payload_json = ? WHERE id = ?",
-                        (json.dumps(entry_with_id, ensure_ascii=False), row_id),
-                    )
-                # 滚动清理超出 500 条的旧明细
+                # 基于自增主键索引快速滚动清理超出 500 条的旧明细（避免全表 NOT IN 子查询与冗余二次 UPDATE）
                 self._conn.execute(
                     """
                     DELETE FROM call_records
-                    WHERE id NOT IN (
-                        SELECT id FROM call_records ORDER BY id DESC LIMIT ?
+                    WHERE id <= (
+                        SELECT id FROM call_records ORDER BY id DESC LIMIT 1 OFFSET ?
                     )
                     """,
                     (MAX_CALL_RECORDS,),
@@ -228,29 +333,37 @@ class MetricsStore:
                         """
                         INSERT INTO daily_model_stats (
                             day, model, channel,
-                            req_total, req_ok, req_err, retries,
+                            req_total, req_ok, req_err, req_trunc, retries,
                             prompt_tk, cached_tk, thought_tk, output_tk,
-                            ttft_sum, ttft_cnt, tps_sum, tps_cnt
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ttft_sum, ttft_cnt, tps_sum, tps_cnt,
+                            total_time_sum, conn_time_sum, think_time_sum, body_time_sum, time_cnt
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(day, model, channel) DO UPDATE SET
-                            req_total  = req_total  + excluded.req_total,
-                            req_ok     = req_ok     + excluded.req_ok,
-                            req_err    = req_err    + excluded.req_err,
-                            retries    = retries    + excluded.retries,
-                            prompt_tk  = prompt_tk  + excluded.prompt_tk,
-                            cached_tk  = cached_tk  + excluded.cached_tk,
-                            thought_tk = thought_tk + excluded.thought_tk,
-                            output_tk  = output_tk  + excluded.output_tk,
-                            ttft_sum   = ttft_sum   + excluded.ttft_sum,
-                            ttft_cnt   = ttft_cnt   + excluded.ttft_cnt,
-                            tps_sum    = tps_sum    + excluded.tps_sum,
-                            tps_cnt    = tps_cnt    + excluded.tps_cnt
+                            req_total      = req_total      + excluded.req_total,
+                            req_ok         = req_ok         + excluded.req_ok,
+                            req_err        = req_err        + excluded.req_err,
+                            req_trunc      = req_trunc      + excluded.req_trunc,
+                            retries        = retries        + excluded.retries,
+                            prompt_tk      = prompt_tk      + excluded.prompt_tk,
+                            cached_tk      = cached_tk      + excluded.cached_tk,
+                            thought_tk     = thought_tk     + excluded.thought_tk,
+                            output_tk      = output_tk      + excluded.output_tk,
+                            ttft_sum       = ttft_sum       + excluded.ttft_sum,
+                            ttft_cnt       = ttft_cnt       + excluded.ttft_cnt,
+                            tps_sum        = tps_sum        + excluded.tps_sum,
+                            tps_cnt        = tps_cnt        + excluded.tps_cnt,
+                            total_time_sum = total_time_sum + excluded.total_time_sum,
+                            conn_time_sum  = conn_time_sum  + excluded.conn_time_sum,
+                            think_time_sum = think_time_sum + excluded.think_time_sum,
+                            body_time_sum  = body_time_sum  + excluded.body_time_sum,
+                            time_cnt       = time_cnt       + excluded.time_cnt
                         """,
                         (
                             day, model, ch,
-                            req_total, req_ok, req_err, retries,
+                            req_total, req_ok, req_err, req_trunc, retries,
                             p_tk, cached_tk, th_tk, out_tk,
                             ttft_add, ttft_cnt, tps_add, tps_cnt,
+                            total_t_add, conn_t_add, think_t_add, body_t_add, time_cnt,
                         ),
                     )
                 self._conn.commit()
@@ -475,6 +588,248 @@ class MetricsStore:
             "models": models_out,
             "records_version": records_version,
             "records_count": records_count,
+        }
+
+    # ---------- 单模型深度性能画像（概览点击模型行按需加载） ----------
+
+    def get_model_detail_stats(
+        self,
+        model_name: str,
+        range_key: str = "today",
+        *,
+        recent_records: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        m_clean = (model_name or "").strip()
+        rk = range_key if range_key in ("today", "7d", "all") else "all"
+        today_d = date.today()
+        today_s = today_d.isoformat()
+        week_start_s = (today_d - timedelta(days=6)).isoformat()
+
+        calls = ok = err = trunc = retries = 0
+        express_calls = cookie_calls = 0
+        prompt_tk = cached_tk = thought_tk = output_tk = 0
+        ttft_sum = tps_sum = 0.0
+        ttft_cnt = tps_cnt = 0
+        total_time_sum = conn_time_sum = think_time_sum = body_time_sum = 0.0
+        time_cnt = 0
+
+        with self._lock:
+            if self._conn is not None and m_clean:
+                try:
+                    where_sql = "WHERE model = ?"
+                    params: tuple = (m_clean,)
+                    if rk == "today":
+                        where_sql += " AND day = ?"
+                        params = (m_clean, today_s)
+                    elif rk == "7d":
+                        where_sql += " AND day >= ?"
+                        params = (m_clean, week_start_s)
+
+                    rows = self._conn.execute(
+                        f"""
+                        SELECT
+                            channel,
+                            SUM(req_total)      AS req_total,
+                            SUM(req_ok)         AS req_ok,
+                            SUM(req_err)        AS req_err,
+                            SUM(req_trunc)      AS req_trunc,
+                            SUM(retries)        AS retries,
+                            SUM(prompt_tk)      AS prompt_tk,
+                            SUM(cached_tk)      AS cached_tk,
+                            SUM(thought_tk)     AS thought_tk,
+                            SUM(output_tk)      AS output_tk,
+                            SUM(ttft_sum)       AS ttft_sum,
+                            SUM(ttft_cnt)       AS ttft_cnt,
+                            SUM(tps_sum)        AS tps_sum,
+                            SUM(tps_cnt)        AS tps_cnt,
+                            SUM(total_time_sum) AS total_time_sum,
+                            SUM(conn_time_sum)  AS conn_time_sum,
+                            SUM(think_time_sum) AS think_time_sum,
+                            SUM(body_time_sum)  AS body_time_sum,
+                            SUM(time_cnt)       AS time_cnt
+                        FROM daily_model_stats
+                        {where_sql}
+                        GROUP BY channel
+                        """,
+                        params,
+                    ).fetchall()
+
+                    for r in rows:
+                        rt = int(r["req_total"] or 0)
+                        ch = str(r["channel"] or "express")
+                        calls += rt
+                        ok += int(r["req_ok"] or 0)
+                        err += int(r["req_err"] or 0)
+                        trunc += int(r["req_trunc"] or 0)
+                        retries += int(r["retries"] or 0)
+                        prompt_tk += int(r["prompt_tk"] or 0)
+                        cached_tk += int(r["cached_tk"] or 0)
+                        thought_tk += int(r["thought_tk"] or 0)
+                        output_tk += int(r["output_tk"] or 0)
+                        ttft_sum += float(r["ttft_sum"] or 0.0)
+                        ttft_cnt += int(r["ttft_cnt"] or 0)
+                        tps_sum += float(r["tps_sum"] or 0.0)
+                        tps_cnt += int(r["tps_cnt"] or 0)
+                        total_time_sum += float(r["total_time_sum"] or 0.0)
+                        conn_time_sum += float(r["conn_time_sum"] or 0.0)
+                        think_time_sum += float(r["think_time_sum"] or 0.0)
+                        body_time_sum += float(r["body_time_sum"] or 0.0)
+                        time_cnt += int(r["time_cnt"] or 0)
+                        if ch == "cookie":
+                            cookie_calls += rt
+                        else:
+                            express_calls += rt
+                except Exception as e:
+                    print(f"⚠️ [统计持久化] 查询单模型性能画像失败：{e}")
+
+        rec_list = list(recent_records or [])
+        ok_times: List[float] = []
+        rec_conn_sum = rec_think_sum = rec_body_sum = rec_tot_sum = 0.0
+        rec_time_cnt = 0
+        rec_trunc = 0
+        mode_counts: Dict[str, int] = {}
+        think_counts: Dict[str, int] = {}
+        compact_recent: List[Dict[str, Any]] = []
+
+        for item in rec_list:
+            grp = str(item.get("group") or "ok")
+            btype = str(item.get("badge_type") or grp)
+            if grp == "ok" and btype == "trunc":
+                rec_trunc += 1
+            mode_lbl = str(item.get("mode") or "").strip()
+            if mode_lbl:
+                mode_counts[mode_lbl] = mode_counts.get(mode_lbl, 0) + 1
+            tk_lbl = str(item.get("thinking") or "").strip()
+            if tk_lbl:
+                think_counts[tk_lbl] = think_counts.get(tk_lbl, 0) + 1
+
+            t_val = item.get("total_time")
+            if t_val is None:
+                t_val = item.get("gen_time")
+            t_num = round(max(0.01, float(t_val or 0.01)), 2)
+            c_num = round(max(0.0, float(item.get("conn_time") if item.get("conn_time") is not None else (item.get("ttft") or t_num * 0.15))), 2)
+            th_num = round(max(0.0, float(item.get("think_time") or 0.0)), 2)
+            b_num = round(max(0.0, float(item.get("body_time") if item.get("body_time") is not None else max(0.01, t_num - c_num - th_num))), 2)
+            if grp == "ok":
+                ok_times.append(t_num)
+                rec_tot_sum += t_num
+                rec_conn_sum += c_num
+                rec_think_sum += th_num
+                rec_body_sum += b_num
+                rec_time_cnt += 1
+
+            p_i = int(item.get("p_tk") or 0)
+            c_i = int(item.get("cached_tk") or 0)
+            th_i = int(item.get("th_tk") or 0)
+            o_i = int(item.get("out_tk") or 0)
+            compact_recent.append({
+                "id": int(item.get("id") or 0),
+                "time": str(item.get("time") or ""),
+                "full_time": str(item.get("full_time") or ""),
+                "group": grp,
+                "badge_type": btype,
+                "code": int(item.get("code") or 200),
+                "retries": int(item.get("retries") or 0),
+                "cred": str(item.get("cred") or "—"),
+                "channel": str(item.get("channel") or ("cookie" if item.get("is_cookie") else "express")),
+                "mode": mode_lbl,
+                "thinking": tk_lbl or "—",
+                "raw_finish_reason": str(item.get("raw_finish_reason") or ""),
+                "total_time": t_num,
+                "ttft": item.get("ttft"),
+                "conn_time": c_num,
+                "think_time": th_num,
+                "body_time": b_num,
+                "tps": item.get("tps"),
+                "tps_approx": bool(item.get("tps_approx", False)),
+                "has_usage": bool(item.get("has_usage", False)),
+                "p_tk": p_i,
+                "cached_tk": c_i,
+                "cache_pct": round((c_i / p_i) * 100, 1) if (p_i > 0 and c_i > 0) else 0.0,
+                "th_tk": th_i,
+                "out_tk": o_i,
+                "total_tk": p_i + th_i + o_i,
+                "out_chars": int(item.get("out_chars") or 0),
+                "sandbox": bool(item.get("sandbox", False)),
+                "prefill": bool(item.get("prefill", False)),
+                "search": bool(item.get("search", False)),
+                "tool_calls": bool(item.get("tool_calls", False)),
+            })
+
+        # 脉搏条按时间从旧到新排列（最右侧为最新一次调用）
+        compact_recent.reverse()
+
+        if time_cnt > 0:
+            avg_total_time = round(total_time_sum / time_cnt, 2)
+            avg_conn_time = round(conn_time_sum / time_cnt, 2)
+            avg_think_time = round(think_time_sum / time_cnt, 2)
+            avg_body_time = round(body_time_sum / time_cnt, 2)
+        elif rec_time_cnt > 0:
+            avg_total_time = round(rec_tot_sum / rec_time_cnt, 2)
+            avg_conn_time = round(rec_conn_sum / rec_time_cnt, 2)
+            avg_think_time = round(rec_think_sum / rec_time_cnt, 2)
+            avg_body_time = round(rec_body_sum / rec_time_cnt, 2)
+        else:
+            avg_total_time = avg_conn_time = avg_think_time = avg_body_time = None
+
+        min_time = p50_time = max_time = None
+        if ok_times:
+            s_times = sorted(ok_times)
+            min_time = round(s_times[0], 2)
+            max_time = round(s_times[-1], 2)
+            mid = len(s_times) // 2
+            p50_time = round(
+                s_times[mid] if len(s_times) % 2 == 1 else (s_times[mid - 1] + s_times[mid]) / 2.0,
+                2,
+            )
+
+        def _dist(counts_map: Dict[str, int]) -> List[Dict[str, Any]]:
+            tot_c = sum(counts_map.values())
+            if tot_c <= 0:
+                return []
+            ordered = sorted(counts_map.items(), key=lambda kv: (-kv[1], kv[0]))
+            return [
+                {"label": k, "count": v, "pct": round((v / tot_c) * 100, 1)}
+                for k, v in ordered[:4]
+            ]
+
+        total_tk = prompt_tk + thought_tk + output_tk
+        avg_denom = ok if ok > 0 else (calls if calls > 0 else 0)
+        eff_trunc = max(trunc, rec_trunc) if rk == "today" else trunc
+
+        return {
+            "model": m_clean,
+            "range": rk,
+            "calls": calls,
+            "ok": ok,
+            "err": err,
+            "trunc": eff_trunc,
+            "retries": retries,
+            "express_calls": express_calls,
+            "cookie_calls": cookie_calls,
+            "prompt_tk": prompt_tk,
+            "cached_tk": cached_tk,
+            "thought_tk": thought_tk,
+            "output_tk": output_tk,
+            "total_tk": total_tk,
+            "avg_prompt_tk": round(prompt_tk / avg_denom) if avg_denom > 0 else 0,
+            "avg_cached_tk": round(cached_tk / avg_denom) if avg_denom > 0 else 0,
+            "avg_thought_tk": round(thought_tk / avg_denom) if avg_denom > 0 else 0,
+            "avg_output_tk": round(output_tk / avg_denom) if avg_denom > 0 else 0,
+            "avg_total_tk": round(total_tk / avg_denom) if avg_denom > 0 else 0,
+            "avg_ttft": round(ttft_sum / ttft_cnt, 2) if ttft_cnt > 0 else None,
+            "avg_tps": round(tps_sum / tps_cnt, 1) if tps_cnt > 0 else None,
+            "avg_total_time": avg_total_time,
+            "avg_conn_time": avg_conn_time,
+            "avg_think_time": avg_think_time,
+            "avg_body_time": avg_body_time,
+            "min_time": min_time,
+            "p50_time": p50_time,
+            "max_time": max_time,
+            "mode_dist": _dist(mode_counts),
+            "thinking_dist": _dist(think_counts),
+            "recent_sample_count": len(compact_recent),
+            "recent_calls": compact_recent,
         }
 
 

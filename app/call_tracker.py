@@ -442,14 +442,10 @@ class CallTraceTracker:
         if short not in self.unique_creds:
             self.unique_creds.append(short)
 
-        # 持久化记录每把 Key / Cookie 的累计命中次数
-        raw_key = ""
         pid = ""
         if ch == "express":
             rec = target.get("key_record") or {}
-            raw_key = str(rec.get("key") or "")
             pid = str(rec.get("project_id") or "")
-        metrics_store.record_key_hit(ch, raw_key)
 
         live_tracker.update(
             self.req_id,
@@ -473,6 +469,9 @@ class CallTraceTracker:
 
     def note_attempt_failure(self, target: dict, err_code: int, wait_sec: Optional[float] = None) -> None:
         short = _short_cred_name(target)
+        ch = "cookie" if target.get("channel") == "cookie" else "express"
+        raw_key = str((target.get("key_record") or {}).get("key") or "") if ch == "express" else ""
+        metrics_store.record_key_outcome(ch, raw_key, success=False)
         if wait_sec is not None:
             self.retries += 1
             self.retry_wait_total += wait_sec
@@ -514,6 +513,8 @@ class CallTraceTracker:
         total_wall = round(max(0.01, time.monotonic() - self.start_mono), 2)
         short_cred = _short_cred_name(target)
         ch = "cookie" if (is_cookie or target.get("channel") == "cookie") else "express"
+        raw_key = str((target.get("key_record") or {}).get("key") or "") if ch == "express" else ""
+        metrics_store.record_key_outcome(ch, raw_key, success=True)
 
         if target.get("channel") != self.primary_channel:
             cred_note = "跨通道兜底"

@@ -129,39 +129,125 @@ class CallRecorder:
         with self._lock:
             return len(self._records)
 
-    def get_payload(self) -> Dict[str, Any]:
+    def get_payload(
+        self,
+        *,
+        limit: Optional[int] = None,
+        offset: int = 0,
+        group: str = "all",
+        model: str = "",
+    ) -> Dict[str, Any]:
         with self._lock:
-            items = list(self._records)
+            all_items = list(self._records)
             ver = self.version
 
-        ok_cnt = sum(1 for r in items if r.get("group") == "ok")
-        err_cnt = sum(1 for r in items if r.get("group") == "err")
+        model_q = (model or "").strip()
+        grp_q = (group or "all").strip().lower()
+        if grp_q not in ("all", "ok", "err", "cancel"):
+            grp_q = "all"
+
+        available_models: List[str] = []
+        seen_models: set[str] = set()
+        for r in all_items:
+            mn = str(r.get("model") or "").strip()
+            if mn and mn not in seen_models:
+                seen_models.add(mn)
+                available_models.append(mn)
+        available_models.sort()
+
+        # 若指定了按模型筛选，状态计数与均速指标同步聚焦在该模型下
+        scope_items = (
+            [r for r in all_items if str(r.get("model") or "").strip() == model_q]
+            if model_q
+            else all_items
+        )
+
+        ok_cnt = sum(1 for r in scope_items if r.get("group") == "ok")
+        err_cnt = sum(1 for r in scope_items if r.get("group") == "err")
         ttft_vals = [
             float(r["ttft"])
-            for r in items
+            for r in scope_items
             if r.get("group") == "ok" and isinstance(r.get("ttft"), (int, float)) and r["ttft"] > 0
         ]
         tps_vals = [
             float(r["tps"])
-            for r in items
+            for r in scope_items
             if r.get("group") == "ok" and isinstance(r.get("tps"), (int, float)) and r["tps"] > 0
         ]
-        p_sum = sum(int(r.get("p_tk") or 0) for r in items if r.get("group") == "ok" and r.get("has_usage"))
-        c_sum = sum(int(r.get("cached_tk") or 0) for r in items if r.get("group") == "ok" and r.get("has_usage"))
+        p_sum = sum(int(r.get("p_tk") or 0) for r in scope_items if r.get("group") == "ok" and r.get("has_usage"))
+        c_sum = sum(int(r.get("cached_tk") or 0) for r in scope_items if r.get("group") == "ok" and r.get("has_usage"))
         avg_ttft = round(sum(ttft_vals) / len(ttft_vals), 2) if ttft_vals else None
         avg_tps = round(sum(tps_vals) / len(tps_vals), 1) if tps_vals else None
         avg_cache_pct = round((c_sum / p_sum) * 100, 1) if p_sum > 0 else None
 
+        filtered_items = (
+            scope_items
+            if grp_q == "all"
+            else [r for r in scope_items if str(r.get("group") or "") == grp_q]
+        )
+        filtered_total = len(filtered_items)
+        off = max(0, int(offset or 0))
+        if limit is None:
+            page_items = filtered_items[off:]
+            eff_limit = len(page_items)
+        else:
+            eff_limit = max(1, min(self.maxlen, int(limit)))
+            page_items = filtered_items[off : off + eff_limit]
+
         return {
             "version": ver,
-            "total": len(items),
+            "total": len(scope_items),
+            "all_total": len(all_items),
             "ok_count": ok_cnt,
             "err_count": err_cnt,
+            "filtered_total": filtered_total,
+            "offset": off,
+            "limit": eff_limit,
+            "has_more": (off + len(page_items)) < filtered_total,
+            "model": model_q,
+            "group": grp_q,
+            "available_models": available_models,
             "avg_ttft": avg_ttft,
             "avg_tps": avg_tps,
             "avg_cache_pct": avg_cache_pct,
-            "records": items,
+            "records": page_items,
         }
+
+    def get_model_recent(
+        self,
+        model_name: str,
+        *,
+        range_key: str = "today",
+        limit: int = 30,
+    ) -> List[Dict[str, Any]]:
+        m_clean = (model_name or "").strip()
+        if not m_clean:
+            return []
+        from datetime import date, timedelta
+        today_d = date.today()
+        today_s = today_d.isoformat()
+        week_start_s = (today_d - timedelta(days=6)).isoformat()
+
+        with self._lock:
+            snapshot = list(self._records)
+
+        out: List[Dict[str, Any]] = []
+        cap = max(1, min(60, int(limit or 30)))
+        for r in snapshot:
+            if str(r.get("model") or "").strip() != m_clean:
+                continue
+            if range_key in ("today", "7d"):
+                ft = str(r.get("full_time") or "").strip()
+                day_part = ft[:10] if len(ft) >= 10 else ""
+                if day_part:
+                    if range_key == "today" and day_part != today_s:
+                        continue
+                    if range_key == "7d" and day_part < week_start_s:
+                        continue
+            out.append(r)
+            if len(out) >= cap:
+                break
+        return out
 
 
 call_recorder = CallRecorder(maxlen=500)
