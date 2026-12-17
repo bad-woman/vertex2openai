@@ -331,7 +331,7 @@
                 </span>
                 <div>
                   <h2 class="card-title">分模型统计与性能</h2>
-                  <div class="card-sub">仅展示当前时间范围内存在调用记录的模型（含缓存占比与速度）</div>
+                  <div class="card-sub">点击任意模型行可展开单次画像、耗时分布与近期脉搏（含缓存占比与速度）</div>
                 </div>
               </div>
               <div class="segmented" role="group" aria-label="模型排序方式">
@@ -380,7 +380,7 @@
                 <div class="choice-desc">使用官方 google-genai SDK 与多账号 Key 池轮询调用，低延迟并精确统计隐式前缀缓存。</div>
                 <div class="flex-row mt-1">
                   <span class="pill primary" id="badgeExpressActive">当前主用</span>
-                  <span class="pill num" id="expressTotalHitsPill">池内累计命中 0 次</span>
+                  <span class="pill num" id="expressTotalHitsPill">池内累计成功 0 次</span>
                 </div>
               </button>
 
@@ -397,7 +397,7 @@
                 <div class="choice-desc">使用 Google Cloud 控制台 Cookie 直连私有接口，开启跨通道兜底时自动互为热备。</div>
                 <div class="flex-row mt-1">
                   <span class="pill" id="badgeCookieActive">热备通道</span>
-                  <span class="pill success num" id="cookieCardHitsPill">Cookie 累计命中 0 次</span>
+                  <span class="pill success num" id="cookieCardHitsPill">Cookie 累计成功 0 次</span>
                 </div>
               </button>
             </div>
@@ -429,7 +429,7 @@
                 </div>
               </div>
               <div id="h_keys" class="help-drawer help-drawer-top">
-                <strong>自动保存与即添即探</strong>：点「添加 Key」粘贴后，移开输入框（或按回车）即自动保存并后台探测归属 Project ID；启用/停用或修改 Project ID 也会立即生效。每把 Key 的累计命中次数通过非敏感 SHA-256 指纹长久绑定，删改调序不串号。
+                <strong>自动保存与即添即探</strong>：点「添加 Key」粘贴后，移开输入框（或按回车）即自动保存并后台探测归属 Project ID；启用/停用或修改 Project ID 也会立即生效。每把 Key 的累计成功与失败次数通过非敏感 SHA-256 指纹长久绑定，删改调序不串号。
               </div>
 
               <div class="key-pool" id="keyPoolList"></div>
@@ -452,7 +452,7 @@
                 </div>
                 <span class="hit-pill num" id="cookieHitsPill">
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                  命中 0 次
+                  成功 0 次
                 </span>
               </div>
               <div id="h_ck" class="help-drawer help-drawer-top">
@@ -1319,10 +1319,15 @@
           <!-- Sub-tab B: Persistent Call Records -->
           <div class="glass-card is-hidden" id="logsSubRecords" data-card="lg-records" role="tabpanel" aria-labelledby="logsSubRecBtn">
             <div class="log-toolbar">
-              <div class="segmented" role="group" aria-label="调用记录状态筛选">
-                <button type="button" class="seg-btn active" id="fltRecAll" data-recfilter="all" aria-pressed="true" onclick="setRecFilter('all')">全部 (0)</button>
-                <button type="button" class="seg-btn" id="fltRecOk" data-recfilter="ok" aria-pressed="false" onclick="setRecFilter('ok')">成功 (0)</button>
-                <button type="button" class="seg-btn" id="fltRecErr" data-recfilter="err" aria-pressed="false" onclick="setRecFilter('err')">失败 (0)</button>
+              <div class="flex-row rec-filter-group">
+                <div class="segmented" role="group" aria-label="调用记录状态筛选">
+                  <button type="button" class="seg-btn active" id="fltRecAll" data-recfilter="all" aria-pressed="true" onclick="setRecFilter('all')">全部 (0)</button>
+                  <button type="button" class="seg-btn" id="fltRecOk" data-recfilter="ok" aria-pressed="false" onclick="setRecFilter('ok')">成功 (0)</button>
+                  <button type="button" class="seg-btn" id="fltRecErr" data-recfilter="err" aria-pressed="false" onclick="setRecFilter('err')">失败 (0)</button>
+                </div>
+                <select id="recModelFilter" class="field-select rec-model-select" aria-label="按模型筛选调用记录" onchange="setRecModelFilter(this.value)">
+                  <option value="">全部模型</option>
+                </select>
               </div>
               <div class="flex-row rec-metrics-bar">
                 <span class="pill num" id="recAvgTtft">平均首字 —</span>
@@ -1333,6 +1338,7 @@
             </div>
 
             <div class="record-list" id="recordList"></div>
+            <div class="record-pager" id="recordPager"></div>
           </div>
         </section>
 

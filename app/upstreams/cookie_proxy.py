@@ -70,6 +70,11 @@ from cookie_auth import (
     COUNT_TOKENS_QUERY_SIGNATURE,
     COUNT_TOKENS_OPERATION_NAME,
 )
+from error_utils import (
+    create_openai_error_response,
+    redact_sensitive_text,
+    sanitize_public_error_message,
+)
 
 # ========== 重试与错误分类关键词 ==========
 RETRYABLE_KEYWORDS = [
@@ -2456,7 +2461,8 @@ async def _collect_full_response_once(
                     )
 
                     if fatal_error:
-                        full_text += f"\n\n[Studio 中途报错] {fatal_error}"
+                        pub_fatal_fake = sanitize_public_error_message(502, str(fatal_error))
+                        full_text += f"\n\n[请求中断] {pub_fatal_fake}"
 
                     _fake_fin_r = "stop" if (fc_assembler.synthetic_halted or bool(synth_extra_halted)) else _map_finish_reason(finish_raw)
                     _is_synth_active = bool(sandbox_spec and sandbox_spec.enabled)
@@ -3005,10 +3011,12 @@ class CookieProxyUpstream(BaseUpstream):
                                         )
                                         yield _make_openai_chunk(response_id, model_display, reasoning_content=data)
                                     elif status == "api_error_text":
+                                        safe_admin = redact_sensitive_text(str(data), hide_projects=False)
                                         if telemetry is not None:
-                                            telemetry["midstream_error"] = str(data)
-                                        print(f"❌ [Studio 流中断报错] 模型={base_model_name} | {data[:2000]}")
-                                        yield _make_openai_chunk(response_id, model_display, content=f"\n[Studio API 错误] {data}")
+                                            telemetry["midstream_error"] = safe_admin
+                                        print(f"❌ [Studio 流中断报错] 模型={base_model_name} | {safe_admin[:2000]}")
+                                        pub_err = sanitize_public_error_message(502, str(data))
+                                        yield _make_openai_chunk(response_id, model_display, content=f"\n\n[请求中断] {pub_err}")
                                     elif status == "image":
                                         if first_tok_t0 is None:
                                             first_tok_t0 = time.monotonic()
@@ -3067,10 +3075,11 @@ class CookieProxyUpstream(BaseUpstream):
                                         if _salv_out:
                                             yield _make_openai_chunk(response_id, model_display, content=_salv_out)
                                     if telemetry is not None:
-                                        telemetry["midstream_error"] = str(data)
+                                        telemetry["midstream_error"] = redact_sensitive_text(str(data), hide_projects=False)
                                         telemetry["error_code"] = 403
                                     stats.add_error()
-                                    yield _make_openai_chunk(response_id, model_display, content=f"[Studio 权限错误] {data}")
+                                    pub_err = sanitize_public_error_message(403, str(data))
+                                    yield _make_openai_chunk(response_id, model_display, content=f"\n\n[请求中断] {pub_err}")
                                     yield _make_openai_chunk(response_id, model_display, finish_reason="length")
                                     yield "data: [DONE]\n\n"
                                     return
@@ -3088,11 +3097,13 @@ class CookieProxyUpstream(BaseUpstream):
                                         _salv_out2 = deduper.feed(_salv_ck2) if deduper else _salv_ck2
                                         if _salv_out2:
                                             yield _make_openai_chunk(response_id, model_display, content=_salv_out2)
+                                    m_err_code = 503 if status == "retryable_error" else 400
                                     if telemetry is not None:
-                                        telemetry["midstream_error"] = str(data)
-                                        telemetry["error_code"] = 503 if status == "retryable_error" else 400
+                                        telemetry["midstream_error"] = redact_sensitive_text(str(data), hide_projects=False)
+                                        telemetry["error_code"] = m_err_code
                                     stats.add_error()
-                                    yield _make_openai_chunk(response_id, model_display, content=f"\n[Studio 错误] {data}")
+                                    pub_err = sanitize_public_error_message(m_err_code, str(data))
+                                    yield _make_openai_chunk(response_id, model_display, content=f"\n\n[请求中断] {pub_err}")
                                     yield _make_openai_chunk(response_id, model_display, finish_reason="length")
                                     yield "data: [DONE]\n\n"
                                     return
@@ -3366,9 +3377,10 @@ class CookieProxyUpstream(BaseUpstream):
                                 await post_task
                             except (asyncio.CancelledError, Exception):
                                 pass
-                            return JSONResponse(status_code=499, content={
-                                "error": {"message": "客户端已断开连接，请求已取消。", "type": "client_closed_request"}
-                            })
+                            return JSONResponse(
+                                status_code=499,
+                                content=create_openai_error_response(499, "客户端已断开连接，请求已取消。", "client_closed_request"),
+                            )
                     response = await post_task
 
                     if (native_custom_tools or sandbox_spec.enabled) and _native_tool_error_response(response.status_code, response.text):
@@ -3609,7 +3621,8 @@ class CookieProxyUpstream(BaseUpstream):
                     _cancel_task_quietly(prompt_count_task_ns)
 
             if fatal_error:
-                full_text += f"\n\n[Studio 中途报错] {fatal_error}"
+                pub_fatal = sanitize_public_error_message(502, str(fatal_error))
+                full_text += f"\n\n[请求中断] {pub_fatal}"
             if prefill_text and got_text:
                 full_text = prefill_text + strip_prefill_overlap(prefill_text, full_text)
             finish_reason = (

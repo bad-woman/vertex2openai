@@ -152,9 +152,13 @@
 
   window.retryAllFetches = function () {
     markNetOk();
+    recordsDirty = true;
+    modelDetailCache = {};
     fetchStats();
     fetchLive();
-    fetchRecords();
+    if (currentTab === "logs" && logsSubMode === "records") {
+      fetchRecords({ reset: true });
+    }
     loadRuntime();
     loadExpressKeysQuiet();
     loadParamsAndCaps();
@@ -727,6 +731,10 @@
   let currentRange = "today";
   let modelSort = "calls";
   let showAllModels = false;
+  let expandedModelName = "";
+  let modelDetailCache = {};
+  let modelDetailInFlight = {};
+  let modelPulseSelected = {};
   let lastStatsPayload = null;
   let lastStatsSig = "";
   let overviewDirty = false;
@@ -736,6 +744,7 @@
   window.setRange = function (range, skipUrl) {
     currentRange = (range === "7d" || range === "all") ? range : "today";
     lastStatsSig = "";
+    modelDetailCache = {};
     document.querySelectorAll("[data-range]").forEach((b) => {
       const on = b.dataset.range === currentRange;
       b.classList.toggle("active", on);
@@ -743,6 +752,9 @@
     });
     if (!skipUrl) syncUrlHash();
     fetchStats();
+    if (expandedModelName && currentTab === "overview") {
+      fetchModelDetail(expandedModelName);
+    }
   };
 
   window.setModelSort = function (sort) {
@@ -769,6 +781,16 @@
       const uptimeH = (Number(d.uptime || 0) / 3600).toFixed(1);
       if ($("sideUptimeText")) $("sideUptimeText").textContent = `已运行 ${uptimeH} h`;
       if ($("mobUptimeText")) $("mobUptimeText").textContent = `服务已运行 ${uptimeH} h · ${activeMode === "web_proxy" ? "Cookie" : "Express"} 主用`;
+      if ($("navRecBadge") && typeof d.records_count === "number") {
+        $("navRecBadge").textContent = String(d.records_count);
+      }
+
+      const verChanged = (typeof d.records_version === "number" && d.records_version !== lastRecordsVersion);
+      if (verChanged) {
+        lastRecordsVersion = d.records_version;
+        recordsDirty = true;
+        modelDetailCache = {};
+      }
 
       const sig = JSON.stringify([
         currentRange, d.total, d.success, d.retries, d.error,
@@ -785,8 +807,12 @@
           overviewDirty = true;
         }
       }
-      if (typeof d.records_version === "number" && d.records_version !== lastRecordsVersion) {
-        fetchRecords();
+      if (verChanged) {
+        if (currentTab === "logs" && logsSubMode === "records") {
+          fetchRecords({ reset: true });
+        } else if (currentTab === "overview" && expandedModelName) {
+          fetchModelDetail(expandedModelName, { silent: true });
+        }
       }
     } catch (e) {}
   }
@@ -1181,11 +1207,262 @@
     renderModelStats(d.models || []);
   }
 
+  function modelDetailKey(modelName) {
+    return `${currentRange}::${modelName}`;
+  }
+
+  function buildModelPulseReadoutHtml(c) {
+    if (!c) return `<span class="muted-note">暂无近期单次脉搏样本</span>`;
+    const totalT = Number(c.total_time || 0);
+    const ttftTxt = c.ttft != null ? `首字 ${Number(c.ttft).toFixed(2)}s` : "";
+    const tpsTxt = c.tps != null ? `${c.tps_approx ? "≈" : ""}${Number(c.tps).toFixed(1)} tok/s` : "";
+    const perfParts = [`耗时 ${totalT.toFixed(2)}s`, ttftTxt, tpsTxt].filter(Boolean).join(" · ");
+    let tokTxt = "—";
+    if (c.has_usage) {
+      const cachePart = c.cached_tk > 0 ? `(缓 ${Number(c.cache_pct || 0).toFixed(0)}%)` : "";
+      tokTxt = `入 ${fmtTok(c.p_tk)}${cachePart} / 思 ${fmtTok(c.th_tk)} / 正 ${fmtTok(c.out_tk)}`;
+    } else if (c.out_chars > 0) {
+      tokTxt = `${fmtNum(c.out_chars)} 字`;
+    }
+    const tags = [];
+    if (c.sandbox) tags.push("抗截断");
+    if (c.prefill) tags.push("预填充");
+    if (c.search) tags.push("联网");
+    if (c.tool_calls) tags.push("工具");
+    const tagStr = tags.length ? tags.map((t) => `<span class="mini-tag">${t}</span>`).join("") : "";
+    return `
+      <div class="mi-readout-left">
+        <span class="mono muted-note" title="${escHtml(c.full_time || "")}">${escHtml(c.time || "")}</span>
+        ${renderRecordFinishPill(c)}
+        <span class="pill">${escHtml(c.cred || "—")}</span>
+        ${c.mode ? `<span class="muted-note">${escHtml(c.mode)}</span>` : ""}
+        ${c.thinking && c.thinking !== "—" ? `<span class="muted-note">思考 ${escHtml(c.thinking)}</span>` : ""}
+        ${tagStr}
+      </div>
+      <div class="mi-readout-right num">
+        <span>${escHtml(perfParts)}</span>
+        <span class="muted-note">·</span>
+        <span>${escHtml(tokTxt)}</span>
+      </div>
+    `;
+  }
+
+  function renderModelInsightHtml(modelName) {
+    const key = modelDetailKey(modelName);
+    const det = modelDetailCache[key];
+    if (!det) {
+      return `<div class="mi-loading">正在读取模型性能画像…</div>`;
+    }
+    const calls = Number(det.calls || 0);
+    const ok = Number(det.ok || 0);
+    const err = Number(det.err || 0);
+    const retries = Number(det.retries || 0);
+    const trunc = Number(det.trunc || 0);
+    const exCalls = Number(det.express_calls || 0);
+    const ckCalls = Number(det.cookie_calls || 0);
+    const exPct = calls > 0 ? Math.round((exCalls / calls) * 100) : 0;
+    const ckPct = calls > 0 ? Math.max(0, 100 - exPct) : 0;
+
+    const avgTotTk = Number(det.avg_total_tk || 0);
+    const avgPTk = Number(det.avg_prompt_tk || 0);
+    const avgCTk = Number(det.avg_cached_tk || 0);
+    const avgThTk = Number(det.avg_thought_tk || 0);
+    const avgOTk = Number(det.avg_output_tk || 0);
+
+    const avgTotT = det.avg_total_time != null ? Number(det.avg_total_time) : null;
+    const avgConnT = det.avg_conn_time != null ? Number(det.avg_conn_time) : 0;
+    const avgThinkT = det.avg_think_time != null ? Number(det.avg_think_time) : 0;
+    const avgBodyT = det.avg_body_time != null ? Number(det.avg_body_time) : 0;
+    const tSum = Math.max(0.01, avgConnT + avgThinkT + avgBodyT);
+
+    const spreadTxt = det.p50_time != null
+      ? `快 ${Number(det.min_time).toFixed(2)}s · 中位 ${Number(det.p50_time).toFixed(2)}s · 慢 ${Number(det.max_time).toFixed(2)}s`
+      : "暂无近期波动样本";
+
+    const modeTop = Array.isArray(det.mode_dist) && det.mode_dist.length
+      ? det.mode_dist.slice(0, 2).map((x) => `${x.label} ${Math.round(x.pct)}%`).join(" / ")
+      : "暂无模式样本";
+    const thinkTop = Array.isArray(det.thinking_dist) && det.thinking_dist.length
+      ? det.thinking_dist.slice(0, 2).map((x) => `${x.label} ${Math.round(x.pct)}%`).join(" / ")
+      : "—";
+
+    const recent = Array.isArray(det.recent_calls) ? det.recent_calls : [];
+    const maxBarT = recent.reduce((mx, x) => Math.max(mx, Number(x.total_time || 0)), 0.1);
+    let selIdx = modelPulseSelected[key];
+    if (typeof selIdx !== "number" || selIdx < 0 || selIdx >= recent.length) {
+      selIdx = Math.max(0, recent.length - 1);
+      modelPulseSelected[key] = selIdx;
+    }
+
+    const timingHtml = avgTotT != null
+      ? `
+        <div class="mi-timing">
+          <div class="timing-head">
+            <span>平均耗时结构（三段均摊）</span>
+            <span class="num">均总耗时 ${avgTotT.toFixed(2)}s${det.avg_tps != null ? ` · 均速 ${Number(det.avg_tps).toFixed(1)} tok/s` : ""}</span>
+          </div>
+          <div class="timing-bar">
+            <div class="t-conn" style="width:${((avgConnT / tSum) * 100).toFixed(1)}%"></div>
+            ${avgThinkT > 0 ? `<div class="t-think" style="width:${((avgThinkT / tSum) * 100).toFixed(1)}%"></div>` : ""}
+            ${avgBodyT > 0 ? `<div class="t-gen" style="width:${((avgBodyT / tSum) * 100).toFixed(1)}%"></div>` : ""}
+          </div>
+          <div class="timing-legend num">
+            <span><i class="swatch-dot" style="background:var(--warning)" aria-hidden="true"></i> 连接/首字 ${avgConnT.toFixed(2)}s</span>
+            <span><i class="swatch-dot" style="background:var(--think)" aria-hidden="true"></i> 思考 ${avgThinkT.toFixed(2)}s</span>
+            <span><i class="swatch-dot" style="background:var(--accent)" aria-hidden="true"></i> 吐字 ${avgBodyT.toFixed(2)}s</span>
+          </div>
+        </div>
+      `
+      : "";
+
+    const barsHtml = recent.length
+      ? `
+        <div class="mi-bars" role="list" aria-label="最近 ${recent.length} 次调用耗时脉搏">
+          ${recent.map((c, idx) => {
+            const hPct = Math.round(Math.max(20, Math.min(100, (Number(c.total_time || 0.1) / maxBarT) * 100)));
+            const cls = c.group === "err"
+              ? "is-err"
+              : (c.group === "cancel" ? "is-cancel" : ((c.badge_type === "retry_ok" || c.badge_type === "trunc") ? "is-warn" : "is-ok"));
+            const active = idx === selIdx ? " is-active" : "";
+            return `<button type="button" class="mi-bar ${cls}${active}" style="--bar-h:${hPct}%" data-model="${escHtml(modelName)}" data-idx="${idx}" onmouseenter="selectModelPulse(this.dataset.model, ${idx})" onfocus="selectModelPulse(this.dataset.model, ${idx})" onclick="selectModelPulse(this.dataset.model, ${idx})" aria-label="${escHtml(c.time || "")}，耗时 ${Number(c.total_time || 0).toFixed(2)} 秒，${c.group === "ok" ? "成功" : (c.group === "cancel" ? "已取消" : "失败")}"></button>`;
+          }).join("")}
+        </div>
+        <div class="mi-readout" data-mi-readout="${escHtml(modelName)}">
+          ${buildModelPulseReadoutHtml(recent[selIdx])}
+        </div>
+      `
+      : `<div class="muted-note">当前时间范围内暂无保留在最近 500 条中的单次脉搏样本。</div>`;
+
+    return `
+      <div class="mi-grid">
+        <div class="mi-cell">
+          <div class="mi-label">成败与重试细账</div>
+          <div class="mi-val num">成功 ${fmtNum(ok)} · 失败 ${fmtNum(err)}</div>
+          <div class="mi-sub num">重试 ${fmtNum(retries)} 次${trunc > 0 ? ` · 截断 ${fmtNum(trunc)} 次` : " · 无截断"}</div>
+        </div>
+        <div class="mi-cell">
+          <div class="mi-label">单次平均 Token</div>
+          <div class="mi-val num">${avgTotTk > 0 ? fmtTok(avgTotTk) + " / 次" : "—"}</div>
+          <div class="mi-sub num">入 ${fmtTok(avgPTk)} · 缓 ${fmtTok(avgCTk)} · 思 ${fmtTok(avgThTk)} · 正 ${fmtTok(avgOTk)}</div>
+        </div>
+        <div class="mi-cell">
+          <div class="mi-label">耗时均值与波动</div>
+          <div class="mi-val num">${avgTotT != null ? `均 ${avgTotT.toFixed(2)}s` : "—"}${det.avg_ttft != null ? ` · 首字 ${Number(det.avg_ttft).toFixed(2)}s` : ""}</div>
+          <div class="mi-sub num">${escHtml(spreadTxt)}</div>
+        </div>
+        <div class="mi-cell">
+          <div class="mi-label">通道与调用习惯</div>
+          <div class="mi-val num">Express ${exPct}% / Cookie ${ckPct}%</div>
+          <div class="mi-sub">${escHtml(modeTop)} · 思考 ${escHtml(thinkTop)}</div>
+        </div>
+      </div>
+      ${timingHtml}
+      <div class="mi-pulse">
+        <div class="mi-pulse-head">
+          <span class="mi-pulse-title">近期调用脉搏（最近 ${recent.length} 次 · 左旧右新，悬停或轻点查看单次指标）</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-model="${escHtml(modelName)}" onclick="jumpToModelRecords(this.dataset.model)">去调用记录查看明细 →</button>
+        </div>
+        ${barsHtml}
+      </div>
+    `;
+  }
+
+  function updateExpandedModelInsightDom(modelName) {
+    if (!modelName || expandedModelName !== modelName) return;
+    const box = $("modelStatsList");
+    if (!box) return;
+    const panels = box.querySelectorAll("[data-model-insight]");
+    for (let i = 0; i < panels.length; i++) {
+      if (panels[i].dataset.modelInsight === modelName) {
+        panels[i].innerHTML = renderModelInsightHtml(modelName);
+        break;
+      }
+    }
+  }
+
+  async function fetchModelDetail(modelName, opts) {
+    if (!modelName) return;
+    const key = modelDetailKey(modelName);
+    if (modelDetailInFlight[key]) return;
+    modelDetailInFlight[key] = true;
+    try {
+      const r = await apiFetch(
+        "/api/stats/model/" + encodeURIComponent(modelName) + "?range=" + encodeURIComponent(currentRange)
+      );
+      if (!r.ok) return;
+      const d = await r.json();
+      modelDetailCache[key] = d;
+      if (expandedModelName === modelName) {
+        updateExpandedModelInsightDom(modelName);
+      }
+    } catch (e) {
+      if (!(opts && opts.silent) && expandedModelName === modelName) {
+        const box = $("modelStatsList");
+        if (box) {
+          box.querySelectorAll("[data-model-insight]").forEach((p) => {
+            if (p.dataset.modelInsight === modelName) {
+              p.innerHTML = `<div class="mi-loading">模型画像加载失败，请稍后重试。</div>`;
+            }
+          });
+        }
+      }
+    } finally {
+      delete modelDetailInFlight[key];
+    }
+  }
+
+  window.toggleModelInsight = function (modelName) {
+    if (!modelName) return;
+    expandedModelName = (expandedModelName === modelName) ? "" : modelName;
+    if (lastStatsPayload) renderModelStats(lastStatsPayload.models || []);
+    if (expandedModelName && !modelDetailCache[modelDetailKey(expandedModelName)]) {
+      fetchModelDetail(expandedModelName);
+    }
+  };
+
+  window.selectModelPulse = function (modelName, idx) {
+    const key = modelDetailKey(modelName);
+    const det = modelDetailCache[key];
+    if (!det || !Array.isArray(det.recent_calls)) return;
+    const numIdx = Number(idx);
+    if (numIdx < 0 || numIdx >= det.recent_calls.length) return;
+    modelPulseSelected[key] = numIdx;
+    const box = $("modelStatsList");
+    if (!box) return;
+    let panel = null;
+    box.querySelectorAll("[data-model-insight]").forEach((p) => {
+      if (p.dataset.modelInsight === modelName) panel = p;
+    });
+    if (!panel) return;
+    panel.querySelectorAll(".mi-bar").forEach((b) => {
+      b.classList.toggle("is-active", Number(b.dataset.idx) === numIdx);
+    });
+    const readout = panel.querySelector("[data-mi-readout]");
+    if (readout) {
+      readout.innerHTML = buildModelPulseReadoutHtml(det.recent_calls[numIdx]);
+    }
+  };
+
+  window.jumpToModelRecords = function (modelName) {
+    recModelFilter = String(modelName || "").trim();
+    recFilter = "all";
+    document.querySelectorAll("[data-recfilter]").forEach((b) => {
+      const on = b.dataset.recfilter === "all";
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    recordsDirty = true;
+    logsSubMode = "records";
+    applyTab("logs");
+    window.setLogsSub("records");
+  };
+
   function renderModelStats(rawList) {
     const list = Array.isArray(rawList) ? rawList.slice() : [];
     const box = $("modelStatsList");
     const expandWrap = $("modelExpandWrap");
     if (!list.length) {
+      expandedModelName = "";
       box.innerHTML = `<div class="empty-state" data-empty="models">
         <p>当前时间范围内暂无模型调用记录。发一次连通实测或接入客户端后，此处将自动展示各模型调用量、缓存占比与响应速度。</p>
         <button type="button" class="btn btn-ghost btn-sm" onclick="jumpToModelTest()">前往连通实测</button>
@@ -1198,6 +1475,9 @@
       return (b.total_tk - a.total_tk) || (b.calls - a.calls);
     });
     const visible = showAllModels ? list : list.slice(0, 6);
+    if (expandedModelName && !visible.some((x) => x.model === expandedModelName)) {
+      expandedModelName = "";
+    }
     box.innerHTML = visible.map((m) => {
       const pTk = Number(m.prompt_tk || 0);
       const cTk = Number(m.cached_tk || 0);
@@ -1213,36 +1493,45 @@
       const outPct = total > 0 ? (oTk / total) * 100 : 0;
       const ttftTxt = m.avg_ttft != null ? `${Number(m.avg_ttft).toFixed(2)}s` : "—";
       const tpsTxt = m.avg_tps != null ? `${Number(m.avg_tps).toFixed(1)} tok/s` : "—";
+      const isOpen = expandedModelName === m.model;
       return `
-        <div class="model-row">
-          <div class="model-id">
-            <div class="model-name mono" translate="no" title="${escHtml(m.model)}">${escHtml(m.model)}</div>
-            <div class="model-sub">${escHtml(m.channel || "Express")} 通道 · 缓存 ${cacheInPromptPct.toFixed(0)}%</div>
-          </div>
-          <div class="model-calls num">
-            <strong>${fmtNum(m.calls)} 次</strong>
-            <span class="pill ${rateCls}">${rate}%</span>
-          </div>
-          <div class="stacked-bar-wrap">
-            <div class="stacked-bar" title="输入 ${fmtTok(pTk)} (含缓存 ${fmtTok(cTk)}) / 思考 ${fmtTok(thTk)} / 正文 ${fmtTok(oTk)}">
-              <div class="seg-in" style="width:${inPct.toFixed(1)}%">
-                <div class="seg-cache-overlay" style="width:${cacheInPromptPct.toFixed(1)}%"></div>
+        <div class="model-entry${isOpen ? " is-open" : ""}" data-model-entry="${escHtml(m.model)}">
+          <button type="button" class="model-row" data-model="${escHtml(m.model)}" aria-expanded="${isOpen ? "true" : "false"}" onclick="toggleModelInsight(this.dataset.model)">
+            <div class="model-id">
+              <div class="model-name mono" translate="no" title="${escHtml(m.model)}">${escHtml(m.model)}</div>
+              <div class="model-sub">${escHtml(m.channel || "Express")} 通道 · 缓存 ${cacheInPromptPct.toFixed(0)}%</div>
+            </div>
+            <div class="model-calls num">
+              <strong>${fmtNum(m.calls)} 次</strong>
+              <span class="pill ${rateCls}">${rate}%</span>
+            </div>
+            <div class="stacked-bar-wrap">
+              <div class="stacked-bar" title="输入 ${fmtTok(pTk)} (含缓存 ${fmtTok(cTk)}) / 思考 ${fmtTok(thTk)} / 正文 ${fmtTok(oTk)}">
+                <div class="seg-in" style="width:${inPct.toFixed(1)}%">
+                  <div class="seg-cache-overlay" style="width:${cacheInPromptPct.toFixed(1)}%"></div>
+                </div>
+                <div class="seg-think" style="width:${thinkPct.toFixed(1)}%"></div>
+                <div class="seg-out" style="width:${outPct.toFixed(1)}%"></div>
               </div>
-              <div class="seg-think" style="width:${thinkPct.toFixed(1)}%"></div>
-              <div class="seg-out" style="width:${outPct.toFixed(1)}%"></div>
+              <div class="stacked-caption num">
+                <span>入 ${fmtTok(pTk)}</span>
+                <span class="text-primary-val">缓 ${fmtTok(cTk)}</span>
+                <span>思 ${fmtTok(thTk)}</span>
+                <span>出 ${fmtTok(oTk)}</span>
+              </div>
             </div>
-            <div class="stacked-caption num">
-              <span>入 ${fmtTok(pTk)}</span>
-              <span class="text-primary-val">缓 ${fmtTok(cTk)}</span>
-              <span>思 ${fmtTok(thTk)}</span>
-              <span>出 ${fmtTok(oTk)}</span>
+            <div class="model-perf num">
+              <span class="perf-chip">首字 <strong>${ttftTxt}</strong></span>
+              <span class="perf-chip">速度 <strong>${tpsTxt}</strong></span>
             </div>
+            <div class="model-total num">
+              <span>${total > 0 ? fmtTok(total) : "—"}</span>
+              <svg aria-hidden="true" class="model-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+          </button>
+          <div class="model-insight${isOpen ? "" : " is-hidden"}" data-model-insight="${escHtml(m.model)}">
+            ${isOpen ? renderModelInsightHtml(m.model) : ""}
           </div>
-          <div class="model-perf num">
-            <span class="perf-chip">首字 <strong>${ttftTxt}</strong></span>
-            <span class="perf-chip">速度 <strong>${tpsTxt}</strong></span>
-          </div>
-          <div class="model-total num">${total > 0 ? fmtTok(total) : "—"}</div>
         </div>
       `;
     }).join("");
@@ -1277,8 +1566,12 @@
       renderLivePulse(active);
       const runningNow = active.filter((it) => !it.finished).length;
       if (lastLiveCount > 0 && runningNow === 0) {
+        recordsDirty = true;
+        modelDetailCache = {};
         fetchStats();
-        fetchRecords();
+        if (currentTab === "logs" && logsSubMode === "records") {
+          fetchRecords({ reset: true });
+        }
         loadExpressKeysQuiet();
         loadRuntime();
       }
@@ -1552,9 +1845,19 @@
       cookieConfigured = Boolean(s.google_cookie_configured);
       cookieProjectId = s.google_project_id || "";
       applyChannelHighlight(s.use_web_proxy ? "web_proxy" : "api_key");
-      const ckHits = Number(s.cookie_hits || 0);
-      $("cookieHitsPill").innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>命中 ${fmtNum(ckHits)} 次`;
-      $("cookieCardHitsPill").textContent = `Cookie 累计命中 ${fmtNum(ckHits)} 次`;
+      const ckOk = Number(s.cookie_ok != null ? s.cookie_ok : (s.cookie_hits || 0));
+      const ckErr = Number(s.cookie_err || 0);
+      const ckLegacy = Number(s.cookie_legacy_hits || 0);
+      const ckTot = ckOk + ckErr;
+      const ckTipParts = [`成功 ${fmtNum(ckOk)} 次`, `失败 ${fmtNum(ckErr)} 次`];
+      if (ckTot > 0) ckTipParts.push(`成功率 ${((ckOk / ckTot) * 100).toFixed(1)}%`);
+      if (ckLegacy > 0) ckTipParts.push(`升级前历史尝试 ${fmtNum(ckLegacy)} 次`);
+      const ckTip = ckTipParts.join(" · ");
+      const ckErrChip = ckErr > 0 ? `<span class="hit-err-chip">失 ${fmtNum(ckErr)}</span>` : "";
+      $("cookieHitsPill").innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>成功 ${fmtNum(ckOk)} 次${ckErrChip}`;
+      $("cookieHitsPill").title = ckTip;
+      $("cookieCardHitsPill").textContent = `Cookie 累计成功 ${fmtNum(ckOk)} 次`;
+      $("cookieCardHitsPill").title = ckTip;
       const ci = $("cookieInput");
       if (ci && !ci.value) {
         ci.placeholder = s.google_cookie_configured
@@ -1641,11 +1944,17 @@
   function renderKeys() {
     const validKeys = KEYS.filter((k) => k.key);
     const enabledCount = validKeys.filter((k) => k.enabled !== false).length;
-    const totalHits = validKeys.reduce((s, k) => s + Number(k.hits || 0), 0);
+    const totalOk = validKeys.reduce((s, k) => s + Number(k.ok_count != null ? k.ok_count : (k.hits || 0)), 0);
+    const totalErr = validKeys.reduce((s, k) => s + Number(k.err_count || 0), 0);
+    const totalLegacy = validKeys.reduce((s, k) => s + Number(k.legacy_hits || 0), 0);
     $("navKeyBadge").textContent = String(enabledCount);
     if ($("mobKeyCount")) $("mobKeyCount").textContent = enabledCount > 0 ? String(enabledCount) : "";
-    $("keyPoolSub").textContent = `已启用 ${enabledCount} / ${validKeys.length} 把 · 命中次数按指纹长久留存`;
-    $("expressTotalHitsPill").textContent = `池内累计命中 ${fmtNum(totalHits)} 次`;
+    $("keyPoolSub").textContent = `已启用 ${enabledCount} / ${validKeys.length} 把 · 成功次数按指纹长久留存`;
+    const poolTipParts = [`成功 ${fmtNum(totalOk)} 次`, `失败 ${fmtNum(totalErr)} 次`];
+    if (totalOk + totalErr > 0) poolTipParts.push(`成功率 ${((totalOk / (totalOk + totalErr)) * 100).toFixed(1)}%`);
+    if (totalLegacy > 0) poolTipParts.push(`升级前历史尝试 ${fmtNum(totalLegacy)} 次`);
+    $("expressTotalHitsPill").textContent = `池内累计成功 ${fmtNum(totalOk)} 次`;
+    $("expressTotalHitsPill").title = poolTipParts.join(" · ");
 
     const box = $("keyPoolList");
     if (!KEYS.length) {
@@ -1661,8 +1970,15 @@
       const uid = ensureKeyUid(rec);
       const enabled = rec.enabled !== false;
       const detStr = rec.detected_at ? `探测于 ${DATE_FMT.format(new Date(rec.detected_at * 1000))}` : "";
-      const hits = Number(rec.hits || 0);
-      const fpHint = rec.key_fp ? `SHA-256 指纹 ${rec.key_fp}…（SQLite 持久化计数）` : "尚未保存";
+      const okCnt = Number(rec.ok_count != null ? rec.ok_count : (rec.hits || 0));
+      const errCnt = Number(rec.err_count || 0);
+      const legacyCnt = Number(rec.legacy_hits || 0);
+      const tipParts = [`成功 ${fmtNum(okCnt)} 次`, `失败 ${fmtNum(errCnt)} 次`];
+      if (okCnt + errCnt > 0) tipParts.push(`成功率 ${((okCnt / (okCnt + errCnt)) * 100).toFixed(1)}%`);
+      if (legacyCnt > 0) tipParts.push(`升级前历史尝试 ${fmtNum(legacyCnt)} 次`);
+      tipParts.push(rec.key_fp ? `指纹 ${rec.key_fp}…` : "尚未保存");
+      const fpHint = tipParts.join(" · ");
+      const errChipHtml = errCnt > 0 ? `<span class="hit-err-chip">失 ${fmtNum(errCnt)}</span>` : "";
       const msgHtml = rec._msg
         ? `<div class="key-probe-msg ${rec._msg_ok === false ? "key-probe-err" : "key-probe-ok"}">${escHtml(rec._msg)}</div>`
         : "";
@@ -1713,7 +2029,7 @@
               ${detStr ? `<span class="muted-note num">${escHtml(detStr)}</span>` : ""}
               <span class="hit-pill num" title="${escHtml(fpHint)}">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                命中 ${fmtNum(hits)} 次
+                成功 ${fmtNum(okCnt)} 次${errChipHtml}
               </span>
             </div>
           </div>
@@ -3137,18 +3453,31 @@
     } finally {
       labAbortCtrl = null;
       setLabBtnRunning(false);
+      recordsDirty = true;
+      modelDetailCache = {};
       fetchStats();
-      fetchRecords();
+      if (currentTab === "logs" && logsSubMode === "records") {
+        fetchRecords({ reset: true });
+      }
       loadExpressKeysQuiet();
       loadRuntime();
     }
   };
 
   /* =====================================================================
-     6. PERSISTENT CALL RECORDS & LIVE SSE TELEMETRY TERMINAL
+     6. PERSISTENT CALL RECORDS (PAGINATED + LAZY DETAIL) & LIVE SSE TERMINAL
      ===================================================================== */
+  const REC_PAGE_SIZE = 30;
   let CALL_RECORDS = [];
+  let CALL_RECORD_MAP = {};
   let recFilter = "all";
+  let recModelFilter = "";
+  let recHasMore = false;
+  let recFilteredTotal = 0;
+  let recAllTotal = 0;
+  let recordsDirty = true;
+  let recordsLoadedOnce = false;
+  let recordsFetchSeq = 0;
   let openRecIds = {};
 
   function syncMobileTermLock() {
@@ -3168,7 +3497,9 @@
     syncMobileTermLock();
     if (currentTab === "logs" && typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
-    if (!isRec) {
+    if (isRec) {
+      if (recordsDirty || !recordsLoadedOnce) fetchRecords({ reset: true });
+    } else {
       window.renderTerminal();
       window.scrollTo({ top: 0, behavior: "instant" });
       if (termAutoscroll) scrollTerminalBottom();
@@ -3182,8 +3513,40 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    renderCallRecords();
+    fetchRecords({ reset: true });
   };
+
+  window.setRecModelFilter = function (modelName) {
+    recModelFilter = String(modelName || "").trim();
+    fetchRecords({ reset: true });
+  };
+
+  window.resetRecFilters = function () {
+    recFilter = "all";
+    recModelFilter = "";
+    document.querySelectorAll("[data-recfilter]").forEach((b) => {
+      const on = b.dataset.recfilter === "all";
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    if ($("recModelFilter")) $("recModelFilter").value = "";
+    fetchRecords({ reset: true });
+  };
+
+  function syncRecModelSelect(models) {
+    const sel = $("recModelFilter");
+    if (!sel) return;
+    const list = Array.isArray(models) ? models.slice() : [];
+    if (recModelFilter && !list.includes(recModelFilter)) list.unshift(recModelFilter);
+    const curOpts = Array.from(sel.options).map((o) => o.value);
+    const nextOpts = [""].concat(list);
+    if (curOpts.length !== nextOpts.length || curOpts.some((v, idx) => v !== nextOpts[idx])) {
+      sel.innerHTML = `<option value="">全部模型</option>` + list.map((m) => (
+        `<option value="${escHtml(m)}">${escHtml(m)}</option>`
+      )).join("");
+    }
+    sel.value = recModelFilter;
+  }
 
   function renderRecordFinishPill(r) {
     const b = r.badge_type;
@@ -3202,11 +3565,106 @@
     return `<span class="pill danger">失败 (${Number(r.code || 500)})${rt > 0 ? ` 重试×${rt}` : ""}</span>`;
   }
 
+  function buildRecordDetailInnerHtml(r) {
+    if (!r) return "";
+    const pTk = Number(r.p_tk || 0);
+    const cachedTk = Number(r.cached_tk || 0);
+    const thTk = Number(r.th_tk || 0);
+    const outTk = Number(r.out_tk || 0);
+    const totalT = Math.max(0.01, Number(r.total_time || r.gen_time || 0.01));
+    const connT = Number(r.conn_time != null ? r.conn_time : (r.ttft != null ? r.ttft : totalT * 0.15));
+    const thinkT = Number(r.think_time || 0);
+    const bodyT = Number(r.body_time != null ? r.body_time : Math.max(0.01, totalT - connT - thinkT));
+    const tSum = Math.max(0.01, connT + thinkT + bodyT);
+    return `
+      <div class="timing-box mt-3">
+        <div class="timing-head">
+          <span>${escHtml(r.full_time || r.time || "")} / ${escHtml(r.mode || "")} / 思考 ${escHtml(r.thinking || "—")}</span>
+          <span class="num">${r.tps ? `${r.tps_approx ? "≈" : ""}${Number(r.tps).toFixed(1)} tok/s` : `总耗时 ${totalT.toFixed(2)}s`}</span>
+        </div>
+        <div class="timing-bar">
+          <div class="t-conn" style="width:${((connT / tSum) * 100).toFixed(1)}%"></div>
+          ${thinkT > 0 ? `<div class="t-think" style="width:${((thinkT / tSum) * 100).toFixed(1)}%"></div>` : ""}
+          ${bodyT > 0 ? `<div class="t-gen" style="width:${((bodyT / tSum) * 100).toFixed(1)}%"></div>` : ""}
+        </div>
+        <div class="timing-legend num">
+          <span><i class="swatch-dot" style="background:var(--warning)" aria-hidden="true"></i> 连接/首字 ${connT.toFixed(2)}s</span>
+          <span><i class="swatch-dot" style="background:var(--think)" aria-hidden="true"></i> 思考 ${thinkT.toFixed(2)}s</span>
+          <span><i class="swatch-dot" style="background:var(--accent)" aria-hidden="true"></i> 吐字 ${bodyT.toFixed(2)}s</span>
+          ${r.has_usage ? `<span style="margin-inline-start:auto;">入 ${fmtNum(pTk)}${cachedTk > 0 ? ` (缓 ${fmtNum(cachedTk)})` : ""} / 思 ${fmtNum(thTk)} / 正 ${fmtNum(outTk)}</span>` : ""}
+        </div>
+      </div>
+      ${r.detail ? `<div class="record-detail-text">${r.detail}</div>` : ""}
+    `;
+  }
+
+  function buildRecordItemHtml(r) {
+    const rid = Number(r.id || 0);
+    const isOpen = Boolean(openRecIds[rid]);
+    const pTk = Number(r.p_tk || 0);
+    const cachedTk = Number(r.cached_tk || 0);
+    const thTk = Number(r.th_tk || 0);
+    const outTk = Number(r.out_tk || 0);
+    const totTk = pTk + thTk + outTk;
+    const cachePct = Number(r.cache_pct || (pTk > 0 && cachedTk > 0 ? ((cachedTk / pTk) * 100) : 0));
+    const dotColor = r.group === "ok" ? "var(--success)" : (r.group === "cancel" ? "var(--text-muted)" : "var(--danger)");
+
+    const cachePill = cachePct > 0
+      ? `<span class="pill primary num"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>缓存 ${cachePct.toFixed(0)}%</span>`
+      : "";
+
+    const tags = [];
+    if (r.sandbox) tags.push("抗截断");
+    if (r.prefill) tags.push("预填充");
+    if (r.search) tags.push("联网");
+    if (r.tool_calls) tags.push("工具");
+    const tagsHtml = tags.length ? `<span class="record-tags">${tags.map((t) => `<span class="mini-tag">${t}</span>`).join("")}</span>` : "";
+
+    const totalT = Math.max(0.01, Number(r.total_time || r.gen_time || 0.01));
+
+    return `
+      <details class="record-item" data-rec-id="${rid}" ${isOpen ? "open" : ""} ontoggle="onRecordToggle(${rid}, this)">
+        <summary class="record-head">
+          <div class="record-left">
+            <span class="swatch-dot" style="background:${dotColor}" aria-hidden="true"></span>
+            <span class="mono muted-note" title="${escHtml(r.full_time || "")}">${escHtml(r.time || "")}</span>
+            <strong class="mono" translate="no">${escHtml(r.model || "")}</strong>
+            <span class="pill">${escHtml(r.cred || "—")}</span>
+            ${cachePill}
+            ${renderRecordFinishPill(r)}
+            ${tagsHtml}
+          </div>
+          <div class="record-right num">
+            <span>${totalT.toFixed(2)}s</span>
+            <span>${totTk > 0 ? fmtTok(totTk) + " tk" : (r.out_chars > 0 ? fmtNum(r.out_chars) + " 字" : "—")}</span>
+            <svg aria-hidden="true" class="record-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </div>
+        </summary>
+        <div class="record-detail" data-hydrated="${isOpen ? "1" : "0"}">${isOpen ? buildRecordDetailInnerHtml(r) : ""}</div>
+      </details>
+    `;
+  }
+
+  function renderRecordPager(loadingMore) {
+    const pager = $("recordPager");
+    if (!pager) return;
+    if (!CALL_RECORDS.length) {
+      pager.innerHTML = "";
+      return;
+    }
+    const remain = Math.max(0, recFilteredTotal - CALL_RECORDS.length);
+    const info = `<span class="num">已显示 ${fmtNum(CALL_RECORDS.length)} / 共 ${fmtNum(recFilteredTotal)} 条</span>`;
+    if (recHasMore && remain > 0) {
+      pager.innerHTML = `${info}<button type="button" class="btn btn-ghost btn-sm" ${loadingMore ? "disabled" : ""} onclick="loadMoreRecords()">${loadingMore ? "正在加载…" : `加载更多（剩余 ${fmtNum(remain)} 条）`}</button>`;
+    } else {
+      pager.innerHTML = info;
+    }
+  }
+
   function renderCallRecords() {
     const box = $("recordList");
-    const list = CALL_RECORDS.filter((r) => recFilter === "all" || r.group === recFilter);
-    if (!list.length) {
-      if (CALL_RECORDS.length === 0) {
+    if (!CALL_RECORDS.length) {
+      if (recAllTotal === 0) {
         box.innerHTML = `<div class="empty-state" data-empty="records">
           <p>暂无调用记录。发起一次实测或客户端对话后，此处将持久化展示模型、缓存命中率、耗时分段与 Token 明细。</p>
           <button type="button" class="btn btn-ghost btn-sm" onclick="jumpToModelTest()">发起一次实测</button>
@@ -3214,113 +3672,103 @@
       } else {
         box.innerHTML = `<div class="empty-state" data-empty="records">
           <p>当前筛选条件下没有匹配的调用记录。</p>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="setRecFilter('all')">显示全部记录</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="resetRecFilters()">显示全部记录</button>
         </div>`;
       }
+      renderRecordPager(false);
       return;
     }
-
-    box.innerHTML = list.map((r) => {
-      const rid = Number(r.id || 0);
-      const isOpen = Boolean(openRecIds[rid]);
-      const pTk = Number(r.p_tk || 0);
-      const cachedTk = Number(r.cached_tk || 0);
-      const thTk = Number(r.th_tk || 0);
-      const outTk = Number(r.out_tk || 0);
-      const totTk = pTk + thTk + outTk;
-      const cachePct = Number(r.cache_pct || (pTk > 0 && cachedTk > 0 ? ((cachedTk / pTk) * 100) : 0));
-      const dotColor = r.group === "ok" ? "var(--success)" : (r.group === "cancel" ? "var(--text-muted)" : "var(--danger)");
-
-      const cachePill = cachePct > 0
-        ? `<span class="pill primary num"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>缓存 ${cachePct.toFixed(0)}%</span>`
-        : "";
-
-      const tags = [];
-      if (r.sandbox) tags.push("抗截断");
-      if (r.prefill) tags.push("预填充");
-      if (r.search) tags.push("联网");
-      if (r.tool_calls) tags.push("工具");
-      const tagsHtml = tags.length ? `<span class="record-tags">${tags.map((t) => `<span class="mini-tag">${t}</span>`).join("")}</span>` : "";
-
-      const totalT = Math.max(0.01, Number(r.total_time || r.gen_time || 0.01));
-      const connT = Number(r.conn_time != null ? r.conn_time : (r.ttft != null ? r.ttft : totalT * 0.15));
-      const thinkT = Number(r.think_time || 0);
-      const bodyT = Number(r.body_time != null ? r.body_time : Math.max(0.01, totalT - connT - thinkT));
-      const tSum = Math.max(0.01, connT + thinkT + bodyT);
-
-      return `
-        <details class="record-item" ${isOpen ? "open" : ""} ontoggle="onRecordToggle(${rid}, this.open)">
-          <summary class="record-head">
-            <div class="record-left">
-              <span class="swatch-dot" style="background:${dotColor}" aria-hidden="true"></span>
-              <span class="mono muted-note" title="${escHtml(r.full_time || "")}">${escHtml(r.time || "")}</span>
-              <strong class="mono" translate="no">${escHtml(r.model || "")}</strong>
-              <span class="pill">${escHtml(r.cred || "—")}</span>
-              ${cachePill}
-              ${renderRecordFinishPill(r)}
-              ${tagsHtml}
-            </div>
-            <div class="record-right num">
-              <span>${totalT.toFixed(2)}s</span>
-              <span>${totTk > 0 ? fmtTok(totTk) + " tk" : (r.out_chars > 0 ? fmtNum(r.out_chars) + " 字" : "—")}</span>
-              <svg aria-hidden="true" class="record-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
-          </summary>
-          <div class="record-detail">
-            <div class="timing-box mt-3">
-              <div class="timing-head">
-                <span>${escHtml(r.full_time || r.time || "")} / ${escHtml(r.mode || "")} / 思考 ${escHtml(r.thinking || "—")}</span>
-                <span class="num">${r.tps ? `${r.tps_approx ? "≈" : ""}${Number(r.tps).toFixed(1)} tok/s` : `总耗时 ${totalT.toFixed(2)}s`}</span>
-              </div>
-              <div class="timing-bar">
-                <div class="t-conn" style="width:${((connT / tSum) * 100).toFixed(1)}%"></div>
-                ${thinkT > 0 ? `<div class="t-think" style="width:${((thinkT / tSum) * 100).toFixed(1)}%"></div>` : ""}
-                ${bodyT > 0 ? `<div class="t-gen" style="width:${((bodyT / tSum) * 100).toFixed(1)}%"></div>` : ""}
-              </div>
-              <div class="timing-legend num">
-                <span><i class="swatch-dot" style="background:var(--warning)" aria-hidden="true"></i> 连接/首字 ${connT.toFixed(2)}s</span>
-                <span><i class="swatch-dot" style="background:var(--think)" aria-hidden="true"></i> 思考 ${thinkT.toFixed(2)}s</span>
-                <span><i class="swatch-dot" style="background:var(--accent)" aria-hidden="true"></i> 吐字 ${bodyT.toFixed(2)}s</span>
-                ${r.has_usage ? `<span style="margin-inline-start:auto;">入 ${fmtNum(pTk)}${cachedTk > 0 ? ` (缓 ${fmtNum(cachedTk)})` : ""} / 思 ${fmtNum(thTk)} / 正 ${fmtNum(outTk)}</span>` : ""}
-              </div>
-            </div>
-            ${r.detail ? `<div class="record-detail-text">${r.detail}</div>` : ""}
-          </div>
-        </details>
-      `;
-    }).join("");
+    box.innerHTML = CALL_RECORDS.map((r) => buildRecordItemHtml(r)).join("");
+    renderRecordPager(false);
   }
 
-  window.onRecordToggle = function (rid, isOpen) {
-    if (isOpen) openRecIds[rid] = true;
-    else delete openRecIds[rid];
+  window.onRecordToggle = function (rid, detailsEl) {
+    const isOpen = Boolean(detailsEl && detailsEl.open);
+    if (isOpen) {
+      openRecIds[rid] = true;
+      const det = detailsEl.querySelector(".record-detail");
+      if (det && det.dataset.hydrated !== "1") {
+        det.innerHTML = buildRecordDetailInnerHtml(CALL_RECORD_MAP[rid]);
+        det.dataset.hydrated = "1";
+      }
+    } else {
+      delete openRecIds[rid];
+    }
   };
 
-  async function fetchRecords() {
+  window.loadMoreRecords = function () {
+    if (!recHasMore) return;
+    renderRecordPager(true);
+    fetchRecords({ reset: false, offset: CALL_RECORDS.length });
+  };
+
+  async function fetchRecords(opts) {
+    const isReset = !(opts && opts.reset === false);
+    const offset = isReset ? 0 : Math.max(0, Number((opts && opts.offset) || CALL_RECORDS.length));
+    const mySeq = ++recordsFetchSeq;
     try {
-      const r = await apiFetch("/api/records");
+      const qs = new URLSearchParams({
+        limit: String(REC_PAGE_SIZE),
+        offset: String(offset),
+        group: recFilter || "all"
+      });
+      if (recModelFilter) qs.set("model", recModelFilter);
+      const r = await apiFetch("/api/records?" + qs.toString());
       if (!r.ok) return;
       const d = await r.json();
+      if (mySeq !== recordsFetchSeq) return;
+
       lastRecordsVersion = typeof d.version === "number" ? d.version : lastRecordsVersion;
-      CALL_RECORDS = Array.isArray(d.records) ? d.records : [];
-      const tot = Number(d.total || 0);
+      recordsDirty = false;
+      recordsLoadedOnce = true;
+
+      const incoming = Array.isArray(d.records) ? d.records : [];
+      const scopeTot = Number(d.total || 0);
+      recAllTotal = Number(d.all_total != null ? d.all_total : scopeTot);
+      recFilteredTotal = Number(d.filtered_total != null ? d.filtered_total : incoming.length);
+      recHasMore = Boolean(d.has_more);
+
       const okc = Number(d.ok_count || 0);
       const errc = Number(d.err_count || 0);
-      $("navRecBadge").textContent = String(tot);
-      $("fltRecAll").textContent = `全部 (${tot})`;
+      $("navRecBadge").textContent = String(recAllTotal);
+      $("fltRecAll").textContent = `全部 (${scopeTot})`;
       $("fltRecOk").textContent = `成功 (${okc})`;
       $("fltRecErr").textContent = `失败 (${errc})`;
       $("recAvgTtft").textContent = d.avg_ttft != null ? `平均首字 ${Number(d.avg_ttft).toFixed(2)}s` : "平均首字 —";
       $("recAvgTps").textContent = d.avg_tps != null ? `平均速度 ${Number(d.avg_tps).toFixed(1)} tok/s` : "平均速度 —";
       $("recAvgCache").textContent = d.avg_cache_pct != null ? `平均缓存 ${Number(d.avg_cache_pct).toFixed(1)}%` : "平均缓存 —";
-      renderCallRecords();
-    } catch (e) {}
+      syncRecModelSelect(d.available_models || []);
+
+      if (isReset) {
+        CALL_RECORDS = incoming;
+        CALL_RECORD_MAP = {};
+        incoming.forEach((it) => { CALL_RECORD_MAP[Number(it.id || 0)] = it; });
+        renderCallRecords();
+      } else {
+        const added = [];
+        incoming.forEach((it) => {
+          const rid = Number(it.id || 0);
+          if (!CALL_RECORD_MAP[rid]) {
+            CALL_RECORD_MAP[rid] = it;
+            CALL_RECORDS.push(it);
+            added.push(it);
+          }
+        });
+        if (added.length && $("recordList")) {
+          $("recordList").insertAdjacentHTML("beforeend", added.map((it) => buildRecordItemHtml(it)).join(""));
+        }
+        renderRecordPager(false);
+      }
+    } catch (e) {
+      if (!isReset) renderRecordPager(false);
+    }
   }
 
   window.clearCallRecords = function () {
-    if (!CALL_RECORDS.length) { showToast("当前没有可清空的调用记录"); return; }
+    const totalToClear = recAllTotal || CALL_RECORDS.length;
+    if (!totalToClear) { showToast("当前没有可清空的调用记录"); return; }
     openConfirmModal({
-      title: `清空全部 ${CALL_RECORDS.length} 条调用记录？`,
+      title: `清空全部 ${totalToClear} 条调用记录？`,
       desc: "仅清空持久化调用明细列表，概览页历史聚合统计不受影响。清空后无法恢复。",
       confirmLabel: "清空调用记录",
       onConfirm: async () => {
@@ -3328,7 +3776,8 @@
           const r = await apiFetch("/api/records/clear", { method: "POST" });
           if (r.ok) {
             openRecIds = {};
-            await fetchRecords();
+            modelDetailCache = {};
+            await fetchRecords({ reset: true });
             showToast("已清空调用记录明细");
           } else {
             showToast("清空记录失败，请稍后重试。", { type: "error" });
@@ -3715,9 +4164,13 @@
     if (tab === "overview" && overviewDirty && lastStatsPayload) {
       renderOverview(lastStatsPayload);
       overviewDirty = false;
+      if (expandedModelName && !modelDetailCache[modelDetailKey(expandedModelName)]) {
+        fetchModelDetail(expandedModelName, { silent: true });
+      }
     } else if (tab === "logs") {
-      fetchRecords();
-      if (logsSubMode === "terminal") {
+      if (logsSubMode === "records") {
+        if (recordsDirty || !recordsLoadedOnce) fetchRecords({ reset: true });
+      } else {
         window.renderTerminal();
         if (termAutoscroll) scrollTerminalBottom();
       }
@@ -3802,7 +4255,6 @@
   applyStateFromHash();
   fetchStats();
   fetchLive();
-  fetchRecords();
   loadRuntime();
   loadExpressKeys();
   loadParamsAndCaps();

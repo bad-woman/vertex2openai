@@ -27,6 +27,8 @@ from logger import stats, call_recorder
 from error_utils import (
     get_retry_settings,
     _mask_key_short,
+    redact_sensitive_text,
+    sanitize_public_error_message,
     create_openai_error_response,
     _diagnose_express_error,
     extract_upstream_error,
@@ -1410,6 +1412,7 @@ async def execute_unified_completion(
                     cred_label="Studio Cookie 直连",
                     error_code=cookie_err_code,
                     error_message=cookie_err_msg,
+                    admin_error_message=cookie_err_msg,
                 )
                 print(f"❌ [定向实测 - Cookie] 模型={request_obj.model} | {cookie_err_msg}")
                 tracker.finalize_error(cookie_err_code, cookie_err_msg, preflight=True)
@@ -1470,7 +1473,7 @@ async def execute_unified_completion(
                     + ("（且未配置有效 Cookie 兜底）" if cross_fallback else "")
                     + "，请在控制台「通道与凭证」页添加 Express Key。"
                 )
-                _touch_meta(channel="express", error_code=401, error_message=error_msg)
+                _touch_meta(channel="express", error_code=401, error_message=error_msg, admin_error_message=error_msg)
                 print(f"❌ [密钥配置] {error_msg}")
                 tracker.finalize_error(401, error_msg, preflight=True)
                 return JSONResponse(
@@ -1493,7 +1496,7 @@ async def execute_unified_completion(
                         f"已自动跨通道切换至 Express API Key 池兜底。👉 请及时在「通道与凭证」页更新 Cookie！"
                     )
             if not base_targets:
-                _touch_meta(channel="cookie", error_code=cookie_err_code, error_message=cookie_err_msg)
+                _touch_meta(channel="cookie", error_code=cookie_err_code, error_message=cookie_err_msg, admin_error_message=cookie_err_msg)
                 print(f"❌ [Studio 鉴权/配置失败] 模型={request_obj.model} | {cookie_err_msg}")
                 tracker.finalize_error(cookie_err_code, cookie_err_msg, preflight=True)
                 return JSONResponse(
@@ -2898,6 +2901,7 @@ async def execute_unified_completion(
 
                         tracker.note_attempt_failure(target, err_code)
                         tracker.finalize_error(err_code, err_formatted)
+                        _touch_meta(error_code=err_code, error_message=err_formatted[:2000], admin_error_message=err_formatted[:2000])
                         stats.add_error()
                         print(f"❌ [流式请求失败] 模型={request_obj.model} | 凭证=[{target['label']}] | HTTP {err_code} | {err_formatted[:2000]}")
                         err_resp = create_openai_error_response(err_code, err_formatted[:2000], "upstream_error")
@@ -3249,6 +3253,7 @@ async def execute_unified_completion(
 
             tracker.note_attempt_failure(target, err_code)
             tracker.finalize_error(err_code, err_formatted)
+            _touch_meta(error_code=err_code, error_message=err_formatted[:2000], admin_error_message=err_formatted[:2000])
             # 注意：非流式返回 status_code >= 400 时，main.py 的 stats_tracker_middleware 会统一计 1 次 error
             print(f"❌ [非流式请求失败] 模型={request_obj.model} | 凭证=[{target['label']}] | HTTP {err_code} | {err_formatted[:2000]}")
             return JSONResponse(
@@ -3257,6 +3262,7 @@ async def execute_unified_completion(
             )
 
         tracker.finalize_error(last_err_code, last_err_formatted)
+        _touch_meta(error_code=last_err_code, error_message=last_err_formatted[:2000], admin_error_message=last_err_formatted[:2000])
         return JSONResponse(
             status_code=last_err_code,
             content=create_openai_error_response(last_err_code, last_err_formatted[:2000], "upstream_error"),

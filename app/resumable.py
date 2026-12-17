@@ -84,7 +84,7 @@ def is_error_frame(text: str) -> bool:
         delta = (choices[0] or {}).get("delta") or {}
         content = delta.get("content") or ""
         if isinstance(content, str) and any(
-            tag in content for tag in ("[Studio 错误]", "[Studio API 错误]", "[Studio 权限错误]", "[Studio 提示] 上游")
+            tag in content for tag in ("[请求中断]", "[Studio 错误]", "[Studio API 错误]", "[Studio 权限错误]", "[Studio 提示] 上游")
         ):
             return True
     return False
@@ -477,13 +477,15 @@ async def pump_stream(buf: ResumableBuffer, body_iterator: AsyncIterator[Any]) -
                 resumable_store._buffers.pop(buf.id, None)
         raise
     except Exception as e:
-        msg = f"{type(e).__name__} - {e}"
+        from error_utils import create_openai_error_response, redact_sensitive_text
+        msg = redact_sensitive_text(f"{type(e).__name__} - {e}", hide_projects=False)
         buf.saw_midstream_error = True
         print(f"❌ [续传缓冲] {buf.id} 上游读取失败：{msg}")
-        err = {"error": {"message": str(e)[:1024], "type": "upstream_error", "code": 500}}
+        err = create_openai_error_response(500, str(e), "upstream_error")
+        safe_msg = (err.get("error") or {}).get("message") or "上游读取失败。"
         await buf.append(frame_with_id(buf.next_seq, f"data: {json.dumps(err, ensure_ascii=False)}\n\n"))
         await buf.append(frame_with_id(buf.next_seq, DONE_FRAME))
-        await buf.finish("error", error=msg)
+        await buf.finish("error", error=safe_msg)
         if not buf.has_model_output:
             await resumable_store.drop(buf.id)
     finally:

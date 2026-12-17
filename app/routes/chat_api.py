@@ -9,7 +9,11 @@ import json
 from runtime_state import app_state
 from upstreams.express_sdk import ExpressSDKUpstream
 from upstreams.cookie_proxy import CookieProxyUpstream
-from api_helpers import extract_upstream_error, create_openai_error_response
+from api_helpers import (
+    extract_upstream_error,
+    create_openai_error_response,
+    sanitize_public_error_message,
+)
 
 from resumable import (
     resumable_store,
@@ -84,10 +88,11 @@ def _extract_json_response_error(resp: JSONResponse, status: int) -> str:
 
 
 async def _abort_placeholder(buf, stream_id: str, message: str, code: int = 500) -> None:
-    err = {"error": {"message": message[:2000], "type": "upstream_error", "code": code}}
+    err = create_openai_error_response(code, message[:2000], "upstream_error")
+    safe_msg = (err.get("error") or {}).get("message") or "上游请求失败。"
     await buf.append(frame_with_id(buf.next_seq, f"data: {json.dumps(err, ensure_ascii=False)}\n\n"))
     await buf.append(frame_with_id(buf.next_seq, DONE_FRAME))
-    await buf.finish("error", error=message)
+    await buf.finish("error", error=safe_msg)
     await resumable_store.drop(stream_id)
 
 
@@ -213,8 +218,10 @@ async def _resumable_json(fastapi_request: Request, request_obj: OpenAIRequest, 
         except Exception as e:
             err_code, err_msg = extract_upstream_error(e)
             print(f"❌ [非流式缓冲报错] {stream_id} | 模型={request_obj.model} | HTTP {err_code} | {err_msg[:2000]}")
-            await buf.finish("error", error=err_msg,
-                             payload=create_openai_error_response(err_code, err_msg[:2000], "upstream_error"),
+            err_payload = create_openai_error_response(err_code, err_msg[:2000], "upstream_error")
+            safe_err_msg = (err_payload.get("error") or {}).get("message") or f"HTTP {err_code}"
+            await buf.finish("error", error=safe_err_msg,
+                             payload=err_payload,
                              status_code=err_code)
             return
         body = getattr(resp, "body", b"") or b""
@@ -222,7 +229,11 @@ async def _resumable_json(fastapi_request: Request, request_obj: OpenAIRequest, 
         try:
             payload = json.loads(body.decode("utf-8")) if body else {}
         except Exception:
-            payload = {"_raw": body.decode("utf-8", "replace")[:4000]}
+            payload = create_openai_error_response(
+                status if status >= 400 else 502,
+                "上游返回了无法解析的响应格式。",
+                "upstream_error",
+            )
         is_ok = 200 <= status < 300
         if is_ok:
             buf.has_model_output = True
@@ -288,6 +299,11 @@ async def resumable_poll(stream_id: str, fastapi_request: Request,
     limit = max(1, min(limit, 500))
     if wait > 0 and not buf.done:
         await buf.wait_for(max(0, from_) if buf.kind != "json" else 0, min(wait, 25.0))
+    safe_buf_err = (
+        sanitize_public_error_message(buf.status_code or 500, buf.error)
+        if buf.error
+        else None
+    )
     if buf.kind == "json":
         done = buf.done
         resp_body = {
@@ -296,7 +312,7 @@ async def resumable_poll(stream_id: str, fastapi_request: Request,
             "kind": buf.kind,
             "status": buf.status,
             "status_code": buf.status_code,
-            "error": buf.error,
+            "error": safe_buf_err,
             "events": [],
             "next": 0,
             "done": done,
@@ -318,7 +334,7 @@ async def resumable_poll(stream_id: str, fastapi_request: Request,
         "model": buf.model,
         "kind": buf.kind,
         "status": buf.status,
-        "error": buf.error,
+        "error": safe_buf_err,
         "events": [{"seq": start + i, "data": frame} for i, frame in enumerate(events)],
         "next": end,
         "done": done,
