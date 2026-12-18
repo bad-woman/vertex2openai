@@ -344,13 +344,21 @@ class AppState:
         raw_key = (model_name or "").strip()
         ov = overrides.get(raw_key)
         if not isinstance(ov, dict) and raw_key:
+            import re as _re
             norm = raw_key.lower()
             if "/" in norm:
                 norm = norm.rsplit("/", 1)[-1]
-            if norm.endswith("-search"):
-                norm = norm[:-len("-search")]
-            import re as _re
-            norm = _re.sub(r"-think-(minimal|low|medium|high|xhigh|off|none)$", "", norm)
+            while True:
+                changed = False
+                if norm.endswith("-search"):
+                    norm = norm[:-len("-search")]
+                    changed = True
+                m_th = _re.search(r"-think-(?:minimal|low|medium|high|xhigh|off|none)$", norm)
+                if m_th:
+                    norm = norm[:m_th.start()]
+                    changed = True
+                if not changed:
+                    break
             ov = overrides.get(norm)
         if isinstance(ov, dict):
             for k in app_config.PER_MODEL_KEYS:

@@ -1161,7 +1161,7 @@ def _build_batch_graphql_body(
     )
     tools_disabled = isinstance(request.tool_choice, str) and request.tool_choice.lower() == "none"
     _wants_search = (force_search or declared_search or forced_search
-                     or (hasattr(request, 'model') and request.model.endswith("-search")))
+                     or (hasattr(request, 'model') and mc.has_search_suffix(request.model or "")))
 
     selected_declarations = []
     use_google_search = False
@@ -2644,7 +2644,7 @@ class CookieProxyUpstream(BaseUpstream):
                 f" | 模式={_ck_mode_lbl}（Cookie私有协议无参数分片）"
             )
         _wants_search_flag = bool(
-            (force_builtin_search or _forced_search or model_display.lower().endswith("-search"))
+            (force_builtin_search or _forced_search or mc.has_search_suffix(model_display))
             and _profile.get("supports_search")
         )
         if telemetry is not None:
@@ -2854,6 +2854,10 @@ class CookieProxyUpstream(BaseUpstream):
                     first_stream_tool_id: Optional[str] = None
                     stream_req_t0 = time.monotonic()
                     first_tok_t0: Optional[float] = None
+                    first_body_t0: Optional[float] = None
+                    last_body_t0: Optional[float] = None
+                    body_chunk_count = 0
+                    first_body_chars = 0
                     stream_out_chars = len(prefill_text) if prefill_text else 0
                     saw_thought_stream = False
                     active_vars = body.get("variables")
@@ -2918,6 +2922,12 @@ class CookieProxyUpstream(BaseUpstream):
                                         got_text = True
                                         out = deduper.feed(synth_delta)
                                         if out:
+                                            _ck_b_now = time.monotonic()
+                                            if first_body_t0 is None:
+                                                first_body_t0 = _ck_b_now
+                                                first_body_chars = len(out)
+                                            last_body_t0 = _ck_b_now
+                                            body_chunk_count += 1
                                             stream_out_chars += len(out)
                                             _append_merged_ordinary_meta(
                                                 stream_ordinary_metadata,
@@ -3047,6 +3057,12 @@ class CookieProxyUpstream(BaseUpstream):
                                         got_text = True
                                         out = deduper.feed(data)
                                         if out:
+                                            _ck_t_now = time.monotonic()
+                                            if first_body_t0 is None:
+                                                first_body_t0 = _ck_t_now
+                                                first_body_chars = len(out)
+                                            last_body_t0 = _ck_t_now
+                                            body_chunk_count += 1
                                             stream_out_chars += len(out)
                                             _append_merged_ordinary_meta(
                                                 stream_ordinary_metadata,
@@ -3300,6 +3316,18 @@ class CookieProxyUpstream(BaseUpstream):
                                 telemetry["ttft"] = None
                                 telemetry["gen_time"] = max(0.0, stream_end_t0 - stream_req_t0)
                             telemetry["saw_thought_stream"] = saw_thought_stream
+                            telemetry["first_body_ttft"] = (
+                                max(0.0, first_body_t0 - stream_req_t0)
+                                if (first_body_t0 is not None and not telemetry.get("is_unary"))
+                                else None
+                            )
+                            telemetry["body_stream_time"] = (
+                                max(0.0, (last_body_t0 or stream_end_t0) - first_body_t0)
+                                if (first_body_t0 is not None and not telemetry.get("is_unary"))
+                                else 0.0
+                            )
+                            telemetry["body_chunk_count"] = 0 if telemetry.get("is_unary") else body_chunk_count
+                            telemetry["first_body_chars"] = 0 if telemetry.get("is_unary") else first_body_chars
                             telemetry["finish_reason"] = final_fr_stream
                             telemetry["raw_finish_reason"] = str(finish_raw or "")
                             telemetry["tool_calls"] = bool(got_tool_call)

@@ -1620,16 +1620,23 @@
 
       let s3Title = "4. 通道守护";
       let s3Txt = it.sandbox_active ? "compose_reply 尾窗守护" : "原生直出";
+      const rawPulseFr = String(it.finish_reason || "").toUpperCase();
+      const isPulseMalformed = rawPulseFr.includes("MALFORMED") || rawPulseFr.includes("UNEXPECTED");
       if (isFin) {
         s3Title = "4. 完成状态";
-        const frTxt = escHtml(it.finish_reason || (st === "ok" ? "STOP" : st.toUpperCase()));
-        if (st === "error") s3Txt = it.note ? `${frTxt} (${escHtml(it.note)})` : frTxt;
-        else if (st === "cancelled") s3Txt = escHtml(it.note || "请求已中止");
-        else {
+        if (st === "error") {
+          const errCodeTxt = escHtml(it.finish_reason || "失败");
+          s3Txt = it.note ? `${errCodeTxt} (${escHtml(it.note)})` : errCodeTxt;
+        } else if (st === "cancelled") {
+          s3Txt = escHtml(it.note || "请求已中止");
+        } else {
+          const frHuman = st === "trunc"
+            ? (isPulseMalformed ? `格式中断 · ${escHtml(rawPulseFr)}` : "达上限截断")
+            : (rawPulseFr === "TOOL_CALLS" ? "工具调用完成" : "正常完成");
           const extras = [];
           if (it.cache_pct != null && Number(it.cache_pct) > 0) extras.push(`缓存 ${Number(it.cache_pct).toFixed(0)}%`);
           else if (it.sandbox_active) extras.push("尾窗守护");
-          s3Txt = extras.length ? `${frTxt} (${extras.join(", ")})` : frTxt;
+          s3Txt = extras.length ? `${frHuman} (${extras.join(", ")})` : frHuman;
         }
       }
 
@@ -1639,10 +1646,11 @@
       let statusBadge = it.sandbox_active ? `<span class="pill success">抗截断守护中</span>` : "";
       if (isFin) {
         cardCls += " finished";
+        const pulseRetries = Number(it.retries || 0);
         if (st === "error") { cardCls += " finished-err"; headTitle = "请求失败"; statusBadge = `<span class="pill danger" translate="no">${escHtml(it.finish_reason || "失败")}</span>`; }
         else if (st === "cancelled") { cardCls += " finished-warn"; headTitle = "请求已中止"; statusBadge = `<span class="pill warning">已中止</span>`; }
-        else if (st === "trunc") { cardCls += " finished-warn"; headTitle = "请求已结束"; statusBadge = `<span class="pill warning" translate="no">${escHtml(it.finish_reason || "达上限/截断")}</span>`; }
-        else { headTitle = "请求已完成"; statusBadge = `<span class="pill success" translate="no">${escHtml(it.finish_reason || "STOP")}</span>`; }
+        else if (st === "trunc") { cardCls += " finished-warn"; headTitle = "请求已结束"; statusBadge = `<span class="pill ${isPulseMalformed ? "danger" : "warning"}">${isPulseMalformed ? "格式中断" : "截断（达上限）"}</span>`; }
+        else { headTitle = "请求已完成"; statusBadge = pulseRetries > 0 ? `<span class="pill warning">成功（重试×${pulseRetries}）</span>` : `<span class="pill success">成功</span>`; }
       }
 
       const canRetry = !isFin && !it.aborted && (it.can_retry !== undefined ? Boolean(it.can_retry) : Number(it.chars || 0) === 0);
@@ -2598,7 +2606,7 @@
       $("wrapG3Level").style.opacity = "1";
       $("image_size").disabled = false;
       $("image_aspect_ratio").disabled = false;
-      $("thinkNote").textContent = "全局默认：选「自动」时采用模型官方原生默认档位；压制思考或选 minimal 时，3.7+ 及 4.x 全系最低自动发送 low；仅四档思考的 4.x 机型生效 xhigh，其余自动降级 high。";
+      $("thinkNote").textContent = "全局默认：选「自动」时采用模型官方原生默认档位；手动选档或压制思考时，按各模型能力白名单自动匹配合法档位（如 gemini-helium 支持全部五档，不支持 minimal 的机型最低自动发 low，不支持 xhigh 的机型自动降级 high）。";
       $("imageNote").textContent = "全局默认：分辨率与宽高比仅在调用生图模型（-image / nano-banana）时生效。";
     } else {
       const th = cap.thinking || {};
@@ -3552,14 +3560,13 @@
     const b = r.badge_type;
     const rt = Number(r.retries || 0);
     const rawFr = String(r.raw_finish_reason || "").toUpperCase();
-    if (b === "ok") return `<span class="pill success" translate="no">STOP</span>`;
+    if (b === "ok") return `<span class="pill success">成功</span>`;
     if (b === "retry_ok") return `<span class="pill warning">成功（重试×${rt}）</span>`;
     if (b === "trunc") {
       if (rawFr === "MALFORMED_FUNCTION_CALL" || rawFr === "MALFORMED_RESPONSE" || rawFr === "UNEXPECTED_TOOL_CALL") {
-        return `<span class="pill danger" translate="no">${escHtml(rawFr)}</span>`;
+        return `<span class="pill danger">格式中断</span>`;
       }
-      if (rawFr === "MAX_TOKENS") return `<span class="pill warning" translate="no">MAX_TOKENS</span>`;
-      return `<span class="pill warning">截断 / 达上限</span>`;
+      return `<span class="pill warning">截断（达上限）</span>`;
     }
     if (b === "cancel") return `<span class="pill">已取消 (499)</span>`;
     return `<span class="pill danger">失败 (${Number(r.code || 500)})${rt > 0 ? ` 重试×${rt}` : ""}</span>`;
@@ -3588,7 +3595,7 @@
           ${bodyT > 0 ? `<div class="t-gen" style="width:${((bodyT / tSum) * 100).toFixed(1)}%"></div>` : ""}
         </div>
         <div class="timing-legend num">
-          <span><i class="swatch-dot" style="background:var(--warning)" aria-hidden="true"></i> 连接/首字 ${connT.toFixed(2)}s</span>
+          <span><i class="swatch-dot" style="background:var(--warning)" aria-hidden="true"></i> 连接 ${connT.toFixed(2)}s</span>
           <span><i class="swatch-dot" style="background:var(--think)" aria-hidden="true"></i> 思考 ${thinkT.toFixed(2)}s</span>
           <span><i class="swatch-dot" style="background:var(--accent)" aria-hidden="true"></i> 吐字 ${bodyT.toFixed(2)}s</span>
           ${r.has_usage ? `<span style="margin-inline-start:auto;">入 ${fmtNum(pTk)}${cachedTk > 0 ? ` (缓 ${fmtNum(cachedTk)})` : ""} / 思 ${fmtNum(thTk)} / 正 ${fmtNum(outTk)}</span>` : ""}
