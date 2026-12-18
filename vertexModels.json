@@ -1,5 +1,32 @@
 {
+  "default_capabilities": {
+    "thinking_levels": [
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "max_nonstream_output_tokens": 65536
+  },
   "categories": [
+    {
+      "id": "gemini-five",
+      "label": "Gemini · 五档思考 / 64K 一元",
+      "capabilities": {
+        "thinking_levels": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "max_nonstream_output_tokens": 65536
+      },
+      "models": [
+        "gemini-helium"
+      ]
+    },
     {
       "id": "gemini-4-xhigh",
       "label": "Gemini 4 · 四档思考 / 64K 一元",
@@ -79,6 +106,7 @@
     }
   ],
   "models": [
+    "gemini-helium",
     "gemini-4-neon",
     "gemini-4-hydrogen",
     "gemini-4-carbon",

@@ -12,7 +12,10 @@ import re
 from typing import Any, Dict, Optional
 
 from models import normalize_content_part
-from model_loader import get_cached_model_capability_override
+from model_loader import (
+    get_cached_default_capabilities,
+    get_cached_model_capability_override,
+)
 
 SAMPLING_KEYS = {
     "temperature", "top_p", "top_k",
@@ -77,11 +80,40 @@ def _strip_known_suffixes(name: str) -> str:
     n = (name or "").strip().lower()
     if "/" in n:
         n = n.rsplit("/", 1)[-1]
-    for suf in ("-search", "-1k", "-2k", "-4k", "-512"):
-        if n.endswith(suf):
-            n = n[: -len(suf)]
-    n = re.sub(r"-think-(minimal|low|medium|high|xhigh|off|none)$", "", n)
+    while True:
+        changed = False
+        for suf in ("-search", "-1k", "-2k", "-4k", "-512"):
+            if n.endswith(suf):
+                n = n[: -len(suf)]
+                changed = True
+        m_th = re.search(r"-think-(?:minimal|low|medium|high|xhigh|off|none)$", n)
+        if m_th:
+            n = n[: m_th.start()]
+            changed = True
+        if not changed:
+            break
     return n
+
+
+def has_search_suffix(model_name: str) -> bool:
+    """检测模型名尾部后缀链中是否包含 -search（兼容 -search 与 -think-xxx 任意先后顺序）。"""
+    n = (model_name or "").strip().lower()
+    if "/" in n:
+        n = n.rsplit("/", 1)[-1]
+    while True:
+        if n.endswith("-search"):
+            return True
+        changed = False
+        for suf in ("-1k", "-2k", "-4k", "-512"):
+            if n.endswith(suf):
+                n = n[: -len(suf)]
+                changed = True
+        m_th = re.search(r"-think-(?:minimal|low|medium|high|xhigh|off|none)$", n)
+        if m_th:
+            n = n[: m_th.start()]
+            changed = True
+        if not changed:
+            return False
 
 
 def _temp_deprecated(name: str) -> bool:
@@ -101,12 +133,7 @@ def _temp_deprecated(name: str) -> bool:
     return False
 
 
-def _apply_config_capability_override(profile: Dict[str, Any], name: str) -> Dict[str, Any]:
-    """将 vertexModels.json 中按分类或单模型声明的 capabilities 覆盖叠加到正则基础档案上。"""
-    ov = get_cached_model_capability_override(name)
-    if not ov:
-        return profile
-
+def _merge_capability_dict(profile: Dict[str, Any], ov: Dict[str, Any]) -> Dict[str, Any]:
     prof = dict(profile)
     if "family" in ov:
         prof["family"] = ov["family"]
@@ -139,6 +166,25 @@ def _apply_config_capability_override(profile: Dict[str, Any], name: str) -> Dic
             prof["sampling_advice"] = "recommend_default"
         prof["allowed_sampling"] = allowed
     return prof
+
+
+def _apply_config_capability_override(
+    profile: Dict[str, Any],
+    name: str,
+    *,
+    apply_default_template: bool = False,
+) -> Dict[str, Any]:
+    """将 vertexModels.json 中按分类或单模型声明的 capabilities 覆盖叠加到基础档案上。
+    对于未带数字版本号且尚未在分类表中显式声明的新世代元素名模型，可应用顶层 default_capabilities 默认模板。
+    """
+    ov = get_cached_model_capability_override(name)
+    if ov:
+        return _merge_capability_dict(profile, ov)
+    if apply_default_template:
+        default_ov = get_cached_default_capabilities()
+        if default_ov:
+            return _merge_capability_dict(profile, default_ov)
+    return profile
 
 
 def get_profile(model_name: str) -> Dict[str, Any]:
@@ -190,14 +236,19 @@ def get_profile(model_name: str) -> Dict[str, Any]:
         }
         return _apply_config_capability_override(profile, name)
 
-    # ---- 文本 / 多模态（Gemini 2.x / 3.x / 4.x）----
+    # ---- 文本 / 多模态（老版带数字 2.x/3.x/4.x 与新版无数字元素名模型）----
     m = re.search(r"gemini-(\d+)(?:\.(\d+))?", name)
+    is_unnumbered_modern = (m is None)
     major = int(m.group(1)) if m else 4
     minor = int(m.group(2)) if (m and m.group(2)) else 0
     is_pro = bool(re.search(r"(?:^|-)pro(?:$|-)", name))
     family = f"g{major}"
 
-    if major < 3:
+    if is_unnumbered_modern:
+        # 无数字版本号的新世代模型（如 gemini-helium 及后续元素名机型）：默认开放五档思考与 64K 一元上限
+        thinking_kind = "level"
+        levels = {"minimal", "low", "medium", "high", "xhigh"}
+    elif major < 3:
         # Gemini 2.x 不支持 3.x/4.x 的 thinking_level：2.5 仅透传 include_thoughts，更早版本不下发 thinking_config
         thinking_kind = "toggle" if (major == 2 and minor >= 5) else None
         levels = set()
@@ -217,9 +268,10 @@ def get_profile(model_name: str) -> Dict[str, Any]:
     if temp_dep:
         allowed -= {"temperature", "top_p", "top_k"}
     supports_sfc = bool(major >= 3 and not (major == 3 and minor == 1 and "flash-lite" in name))
-    # Gemini 4 非流式/假流式输出上限：4-hydrogen / 4-neon 支持 64K (65536)，4-argon / 4-carbon 等最高为 32K (32768)
     max_nonstream_tokens: Optional[int] = None
-    if major >= 4:
+    if is_unnumbered_modern:
+        max_nonstream_tokens = 65536
+    elif major >= 4:
         max_nonstream_tokens = (
             65536 if any(k in name for k in _G4_64K_NONSTREAM_FALLBACK_KEYWORDS) else 32768
         )
@@ -238,7 +290,11 @@ def get_profile(model_name: str) -> Dict[str, Any]:
         "max_output_tokens": (_G4_MAX_UNIFIED_TOKENS if major >= 4 else None),
         "requires_user_last_turn": True,
     }
-    return _apply_config_capability_override(profile, name)
+    return _apply_config_capability_override(
+        profile,
+        name,
+        apply_default_template=is_unnumbered_modern,
+    )
 
 
 _EFFORT_ALIASES = {

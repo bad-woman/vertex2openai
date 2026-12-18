@@ -24,6 +24,7 @@ _EMPTY_CONFIG: Dict[str, Any] = {
     "models": [],
     "categories": [],
     "capability_overrides": {},
+    "default_capabilities": {},
 }
 
 
@@ -140,10 +141,13 @@ def _normalize_models_config(data: object) -> Optional[Dict[str, Any]]:
                 merged_cap.update(cleaned)
                 capability_overrides[low] = merged_cap
 
+    default_capabilities = _clean_capabilities_dict(data.get("default_capabilities"))
+
     return {
         "models": ordered_models,
         "categories": categories,
         "capability_overrides": capability_overrides,
+        "default_capabilities": default_capabilities,
     }
 
 
@@ -223,10 +227,17 @@ def _merge_configs(remote: Dict[str, Any], local: Dict[str, Any]) -> Dict[str, A
             merged_cap.update(v)
             capability_overrides[k] = merged_cap
 
+    default_capabilities: Dict[str, Any] = {}
+    if isinstance(remote.get("default_capabilities"), dict):
+        default_capabilities.update(remote["default_capabilities"])
+    if isinstance(local.get("default_capabilities"), dict):
+        default_capabilities.update(local["default_capabilities"])
+
     return {
         "models": models,
         "categories": merged_categories,
         "capability_overrides": capability_overrides,
+        "default_capabilities": default_capabilities,
     }
 
 
@@ -266,6 +277,17 @@ def get_cached_model_capability_override(model_name: str) -> Optional[Dict[str, 
         return None
     hit = overrides.get(key)
     return dict(hit) if isinstance(hit, dict) else None
+
+
+def get_cached_default_capabilities() -> Optional[Dict[str, Any]]:
+    """同步读取当前缓存（或本地兜底）中针对未收录无数字新世代模型的默认能力模板。"""
+    cfg = _model_cache
+    if cfg is None:
+        cfg = _local_fallback_cache if _local_fallback_cache is not None else _load_local_models_config()
+    default_caps = cfg.get("default_capabilities") if isinstance(cfg, dict) else None
+    if isinstance(default_caps, dict) and default_caps:
+        return dict(default_caps)
+    return None
 
 
 async def fetch_and_parse_models_config() -> Optional[Dict[str, Any]]:

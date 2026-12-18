@@ -766,9 +766,12 @@ async def lab_run_api(body: LabRequestBody, request: Request, _auth: bool = Depe
         t0 = time.monotonic()
         first_thought_t: Optional[float] = None
         first_body_t: Optional[float] = None
+        last_body_t: Optional[float] = None
         last_thought_t: Optional[float] = None
         thought_chars = 0
         body_chars = 0
+        body_chunks = 0
+        first_body_chars = 0
         usage_info: Dict[str, Any] = {}
         finish_reason = "stop"
         run_meta: Dict[str, Any] = {
@@ -926,8 +929,14 @@ async def lab_run_api(body: LabRequestBody, request: Request, _auth: bool = Depe
                         ct = delta.get("content")
                         if ct:
                             now_m = time.monotonic()
+                            is_img_ct = "data:image/" in ct
                             if first_body_t is None:
                                 first_body_t = now_m
+                                if not is_img_ct:
+                                    first_body_chars = len(ct)
+                            last_body_t = now_m
+                            if not is_img_ct:
+                                body_chunks += 1
                             body_chars += len(ct)
                             yield _ev({"type": "content", "delta": ct})
         finally:
@@ -939,17 +948,41 @@ async def lab_run_api(body: LabRequestBody, request: Request, _auth: bool = Depe
 
         end_m = time.monotonic()
         total_s = round(max(0.01, end_m - t0), 2)
-        first_any = min([x for x in (first_thought_t, first_body_t) if x is not None], default=end_m)
-        conn_s = round(max(0.01, first_any - t0), 2)
-        if first_thought_t is not None:
-            th_end = first_body_t if first_body_t is not None else (last_thought_t or end_m)
-            think_s = round(max(0.0, th_end - first_thought_t), 2)
+        out_tk_only = int(usage_info.get("output_tokens") or 0)
+        th_tk_only = int(usage_info.get("thoughts_tokens") or 0)
+        out_tot_tk = out_tk_only + th_tk_only
+
+        pre_body_s = max(0.01, (first_body_t - t0) if first_body_t is not None else total_s)
+        gen_s = round(max(0.01, end_m - first_body_t) if first_body_t is not None else 0.01, 2)
+        if th_tk_only > 0 or first_thought_t is not None:
+            if (
+                first_thought_t is not None
+                and first_body_t is not None
+                and (first_body_t - first_thought_t) >= 0.5
+                and (first_thought_t - t0) <= pre_body_s * 0.6
+            ):
+                conn_s = round(max(0.01, first_thought_t - t0), 2)
+            else:
+                conn_s = round(min(pre_body_s * 0.15, 1.2), 2)
+            think_s = round(max(0.0, pre_body_s - conn_s), 2)
         else:
+            conn_s = round(pre_body_s, 2)
             think_s = 0.0
-        gen_s = round(max(0.0, end_m - (first_body_t if first_body_t is not None else end_m)), 2)
-        out_tot_tk = int(usage_info.get("output_tokens") or 0) + int(usage_info.get("thoughts_tokens") or 0)
-        denom = max(0.1, end_m - first_any) if first_any < end_m else total_s
-        tps = round(out_tot_tk / denom, 1) if out_tot_tk > 0 else (round((body_chars / 1.65) / max(0.1, gen_s), 1) if body_chars > 0 else None)
+
+        body_span = max(0.0, (last_body_t or end_m) - first_body_t) if first_body_t is not None else 0.0
+        post_ratio = (
+            (body_chars - first_body_chars) / body_chars
+            if (body_chars > first_body_chars >= 0 and body_chars > 0)
+            else 0.0
+        )
+        if body_chunks >= 3 and body_span >= 0.35 and out_tk_only > 0 and post_ratio >= 0.3:
+            tps = round((out_tk_only * post_ratio) / body_span, 1)
+        elif out_tot_tk > 0 and total_s >= 0.1:
+            tps = round(out_tot_tk / total_s, 1)
+        elif body_chars > 0 and not is_image and total_s >= 0.1:
+            tps = round((body_chars / 1.65) / total_s, 1)
+        else:
+            tps = None
 
         yield _ev({
             "type": "done",

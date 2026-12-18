@@ -727,14 +727,14 @@
                     </div>
                     <select id="thinking_g3_level" class="field-select" onchange="onParamChange()">
                       <option value="">自动（按模型默认档位）</option>
-                      <option value="minimal">minimal（最低思考 · 3.6及更早）</option>
+                      <option value="minimal">minimal（极速最低思考 · Helium / 3.6及更早）</option>
                       <option value="low">low（轻量思考）</option>
                       <option value="medium">medium（均衡思考）</option>
                       <option value="high">high（深度思考）</option>
-                      <option value="xhigh">xhigh（超高思考 · 仅四档 4.x 机型，其余降级 high）</option>
+                      <option value="xhigh">xhigh（超高思考 · Helium / Neon / Hydrogen，其余降级 high）</option>
                     </select>
                     <div id="h_tl" class="help-drawer">
-                      按模型能力白名单自动校验档位边界：3.7+ 及 4.x 全系最低合法档为 <code translate="no">low</code>；仅支持四档思考的 4.x 机型（如 4-neon / 4-hydrogen）生效 <code translate="no">xhigh</code>。
+                      按模型能力白名单自动校验档位边界：支持五档的机型（如 <code translate="no">gemini-helium</code>）可使用全部档位；不支持 <code translate="no">minimal</code> 的机型最低自动发送 <code translate="no">low</code>；不支持 <code translate="no">xhigh</code> 的机型自动降级为 <code translate="no">high</code>。
                       <div><span class="help-code" translate="no">thinking_g3_level (thinking_level)</span></div>
                     </div>
                   </div>
@@ -802,7 +802,7 @@
                         <label class="setting-title-label" for="prefill_mode">预填充兼容模式</label>
                         <button type="button" class="help-btn" onclick="toggleHelpById(this,'h_pfm')" aria-expanded="false" aria-controls="h_pfm" aria-label="预填充说明">?</button>
                       </div>
-                      <div class="setting-desc">解决 3.x / 4.x 拒绝以 assistant 轮次结尾的限制</div>
+                      <div class="setting-desc">解决新版 Gemini 模型拒绝以 assistant 轮次结尾的限制</div>
                     </div>
                     <select id="prefill_mode" class="field-select select-inline" onchange="onParamChange()">
                       <option value="smart">智能并入（默认）</option>

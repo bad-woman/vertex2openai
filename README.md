@@ -29,7 +29,7 @@ Vertex2OpenAI 是一个 **OpenAI API 兼容代理**。它对外提供 OpenAI 风
 - **仅密码登录**：打开根路径 `/`，输入密码（即 `API_KEY`）即可进入控制台。
 - **即添即探**：添加或修改 Express Key 移开输入框即自动热保存，并后台自动探测该 Key 所属的 GCP Project ID。
 - **严格分区的模型参数面板**：
-  - **① 按模型参数**：思考强度与原生思考控制、生图分辨率与比例、采样默认值与采样策略、预填充兼容模式与思维链守卫、system/预填充注入，全部支持选定模型后点「保存为该模型专属（★）」。
+  - **① 按模型参数**：思考强度与原生思考控制、预填充兼容模式与抗截断守护、生图分辨率与比例、system/预填充注入（废弃采样参数由后端静默自动剥离），全部支持选定模型后点「保存为该模型专属（★）」。
   - **② 全局基础设施设置**：标准模式 location 区域钉定、输入图片压缩、重试与跨通道兜底、假流式与弱网续传缓冲、调试开关，全局唯一且与 ① 区互不覆盖。
 - **实时监控**：实时彩色日志推流（支持点击单条复制）、服务健康度百分比圆环、双通道 Token 消耗统计。
 
@@ -95,7 +95,20 @@ docker compose up -d
 
 ```json
 {
+  "default_capabilities": {
+    "thinking_levels": ["minimal", "low", "medium", "high", "xhigh"],
+    "max_nonstream_output_tokens": 65536
+  },
   "categories": [
+    {
+      "id": "gemini-five",
+      "label": "Gemini · 五档思考 / 64K 一元",
+      "capabilities": {
+        "thinking_levels": ["minimal", "low", "medium", "high", "xhigh"],
+        "max_nonstream_output_tokens": 65536
+      },
+      "models": ["gemini-helium"]
+    },
     {
       "id": "gemini-4-xhigh",
       "label": "Gemini 4 · 四档思考 / 64K 一元",
@@ -133,7 +146,7 @@ docker compose up -d
     }
   ],
   "models": [
-    "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon",
+    "gemini-helium", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon",
     "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
     "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview",
     "gemini-3.1-flash-lite", "gemini-3.1-flash-image",
@@ -143,12 +156,13 @@ docker compose up -d
 ```
 
 ### 模型能力自动适配规则（`app/model_capabilities.py`）
-- **采样参数自动剥离**：自 `gemini-3.6-flash`、`gemini-3.5-flash-lite` 及 `gemini-4-*` 起，官方已废弃/不建议修改 `temperature` / `top_p` / `top_k`，代理会自动剥离以防 400 报错；惩罚参数（`presence_penalty` / `frequency_penalty`）全系默认剥离。
+- **采样参数自动剥离**：自 `gemini-3.6-flash`、`gemini-3.5-flash-lite`、`gemini-4-*` 及新版无数字元素名模型（如 `gemini-helium`）起，官方已废弃/锁定 `temperature` / `top_p` / `top_k`，代理会自动剥离以防 400 报错；惩罚参数（`presence_penalty` / `frequency_penalty`）全系默认剥离。
 - **思考档位（`thinking_level`）与输出上限**：
   - 选「自动」档位时不强塞猜测档位，直接交由 Google 上游采用该模型真实的官方原生默认思考强度。
+  - `gemini-helium`（及未在分类表单独限制的新版无数字元素名模型）：支持 **`minimal / low / medium / high / xhigh`** 全部五档（官方默认 `high`），一元与流式均支持 `64K`（流式超 64K 支持自动 Long Decode）；若未收录的新模型遇 400 不支持边界思考档位，代理会自动向内退一档重试。
   - `3.6-flash` / `3.5-flash` / `3.5-flash-lite` / `3.1-flash-lite` / `3-flash-preview`：支持 `minimal / low / medium / high`。
   - `3.7-flash` / `3.8-flash` / `3.1-pro-preview`：支持 `low / medium / high`。
-  - `gemini-4-neon` / `gemini-4-hydrogen`：支持 **`low / medium / high / xhigh`** 四档，一元（非流式/假流式）与流式均支持 `64K`（流式超 64K 由 SDK >= 2.30.0 自动 Long Decode）。
+  - `gemini-4-neon` / `gemini-4-hydrogen`：支持 **`low / medium / high / xhigh`** 四档，一元（非流式/假流式）与流式均支持 `64K`。
   - `gemini-4-carbon` / `gemini-4-argon`：支持 **`low / medium / high`** 三档，一元（非流式/假流式）夹紧至 `32K`、流式支持 `64K` 及以上。
   - 跑酒馆角色扮演预设时，推荐在控制台将「原生思考控制」设为 **「关闭原生思考」**，自动忽略前端传来的 `reasoning_effort=xhigh`，将思考压到该模型支持的最低合法档并剥离原生思考块。
 - **生图模型**：`gemini-3-pro-image`、`gemini-3.1-flash-image`、`gemini-nano-banana-2.1` 均支持全部 15 种官方宽高比（`1:1, 3:2, 2:3, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9, 9:21, 1:4, 4:1, 1:8, 8:1`）及最高 `4K` 分辨率，生图请求自动启用假流式保活输出。

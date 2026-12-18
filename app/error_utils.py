@@ -441,7 +441,7 @@ def _describe_empty_gemini_response(response_obj: Any, model_to_call: str) -> st
         return (
             f"模型 {short_model} 只返回了思考过程（共 {thought_chars} 字）、未输出任何正文"
             f"（finish_reason={fr_str} {finish_msg}）。"
-            "这通常是因为原生思考在 HIGH 档位耗尽了输出额度或被截断，"
+            "这通常是因为原生思考在高思考档位耗尽了输出额度或被截断，"
             "建议在控制台将「原生思考控制」设为「关闭原生思考」或调低思考档位。"
         )
 

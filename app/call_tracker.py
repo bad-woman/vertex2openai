@@ -287,7 +287,7 @@ class CallTraceTracker:
 
         self.sandbox = bool(eff_settings.get("synthetic_sandbox_enabled", False) and not self.is_image)
         self.prefill = rough_prefill
-        self.search = bool(raw_model.lower().endswith("-search"))
+        self.search = mc.has_search_suffix(raw_model)
         self.tool_calls = False
 
         if self.is_image:
@@ -496,6 +496,10 @@ class CallTraceTracker:
         is_cookie: bool = False,
         ttft: Optional[float] = None,
         gen_time: float = 0.0,
+        first_body_ttft: Optional[float] = None,
+        body_stream_time: float = 0.0,
+        body_chunk_count: int = 0,
+        first_body_chars: int = 0,
         saw_thought_stream: bool = False,
         finish_reason: str = "stop",
         raw_finish_reason: str = "",
@@ -537,30 +541,63 @@ class CallTraceTracker:
         clean_cached = max(0, min(int(p_tk or 0), int(cached_tk or 0))) if p_tk > 0 else max(0, int(cached_tk or 0))
         cache_pct = round((clean_cached / p_tk) * 100, 1) if (p_tk > 0 and clean_cached > 0) else 0.0
 
+        if not self.is_unary and ttft is not None and ttft >= 0:
+            attempt_elapsed = max(0.01, float(ttft) + max(0.0, float(gen_time)))
+        else:
+            attempt_elapsed = max(0.01, float(gen_time) if gen_time > 0 else total_wall)
+
+        tot_gen_tk = max(0, int(th_tk or 0)) + max(0, int(out_tk or 0))
         tps: Optional[float] = None
         tps_approx = False
         if has_usage:
-            if not self.is_unary:
-                streamed_tk = (th_tk + out_tk) if (self.include_thoughts and saw_thought_stream) else out_tk
-                if clean_gen >= 0.12 and streamed_tk > 0:
-                    tps = round(streamed_tk / clean_gen, 1)
-                    tps_approx = False
-                elif (th_tk + out_tk) > 0 and ((clean_ttft or 0.0) + clean_gen) >= 0.1:
-                    tps = round((th_tk + out_tk) / ((clean_ttft or 0.0) + clean_gen), 1)
-                    tps_approx = True
-            else:
-                tot_gen_tk = th_tk + out_tk
-                if clean_gen >= 0.1 and tot_gen_tk > 0:
-                    tps = round(tot_gen_tk / clean_gen, 1)
-                    tps_approx = True
+            post_first_ratio = (
+                (out_chars - first_body_chars) / out_chars
+                if (out_chars > first_body_chars >= 0 and out_chars > 0)
+                else 0.0
+            )
+            if (
+                not self.is_unary
+                and body_chunk_count >= 3
+                and body_stream_time >= 0.35
+                and out_tk > 0
+                and post_first_ratio >= 0.3
+            ):
+                tps = round((out_tk * post_first_ratio) / float(body_stream_time), 1)
+                tps_approx = False
+            elif tot_gen_tk > 0 and attempt_elapsed >= 0.1:
+                tps = round(tot_gen_tk / attempt_elapsed, 1)
+                tps_approx = True
 
-        # 估算三段耗时占比（用于详情彩色分段条）
-        conn_t = round(min(clean_ttft if clean_ttft is not None else total_wall * 0.15, total_wall), 2)
-        think_t = 0.0
-        if th_tk > 0 and (th_tk + out_tk) > 0:
-            rem_t = max(0.0, total_wall - conn_t)
-            think_t = round(rem_t * (th_tk / (th_tk + out_tk)), 2)
-        body_t = round(max(0.01, total_wall - conn_t - think_t), 2)
+        # 计算三段耗时占比（防止后台长思考归入“连接耗时”造成视觉误导）
+        retry_overhead = max(0.0, total_wall - attempt_elapsed)
+        if not self.is_unary and first_body_ttft is not None and first_body_ttft >= 0:
+            clean_body_ttft = min(attempt_elapsed, max(0.0, float(first_body_ttft)))
+            body_t = round(max(0.01, attempt_elapsed - clean_body_ttft), 2)
+            pre_body = max(0.0, clean_body_ttft)
+            if th_tk > 0:
+                if (
+                    clean_ttft is not None
+                    and (clean_body_ttft - clean_ttft) >= 0.5
+                    and clean_ttft <= clean_body_ttft * 0.6
+                ):
+                    conn_attempt = clean_ttft
+                else:
+                    conn_attempt = min(pre_body * 0.15, 1.2)
+                think_t = round(max(0.0, pre_body - conn_attempt), 2)
+                conn_t = round(max(0.01, retry_overhead + pre_body - think_t), 2)
+            else:
+                think_t = 0.0
+                conn_t = round(max(0.01, retry_overhead + pre_body), 2)
+        else:
+            conn_attempt = (
+                min(attempt_elapsed * 0.12, 1.2)
+                if th_tk > 0
+                else (clean_ttft if clean_ttft is not None else min(attempt_elapsed * 0.15, 1.5))
+            )
+            rem_gen = max(0.01, attempt_elapsed - conn_attempt)
+            think_t = round(rem_gen * (th_tk / tot_gen_tk), 2) if (th_tk > 0 and tot_gen_tk > 0) else 0.0
+            body_t = round(max(0.01, rem_gen - think_t), 2)
+            conn_t = round(max(0.01, total_wall - think_t - body_t), 2)
 
         parts_det: List[str] = []
         if self.failed_steps:

@@ -125,6 +125,64 @@ def _sdk_supports_auto_continuation() -> bool:
 _SDK_SUPPORTS_AUTO_CONTINUATION = _sdk_supports_auto_continuation()
 
 
+def adapt_unsupported_thinking_config(cfg: Any, err: Any) -> Optional[dict]:
+    """当未知或未收录模型报 400 不支持当前 thinking_level / thinking_config 时自动降档或剥离：
+    - 若当前为边界档位 MINIMAL / XHIGH，优先向内退一档（MINIMAL → LOW，XHIGH → HIGH）以便立即重试；
+    - 若仍不支持 thinking_level，则剥离 thinking_level 交由上游采用原生默认档；
+    - 若模型完全不支持 thinking_config，则整块剥离。
+    """
+    if not isinstance(cfg, dict) or not cfg.get("thinking_config"):
+        return None
+    low = str(err or "").lower()
+    is_lvl_err = any(
+        k in low
+        for k in (
+            "thinking_level is not supported",
+            "thinking level is not supported",
+            'unknown name "thinkinglevel"',
+            "thinkinglevel",
+            "thinking_level",
+            "thinking level",
+        )
+    ) or (
+        ("minimal" in low or "xhigh" in low)
+        and "thinking" in low
+        and any(w in low for w in ("not supported", "unsupported", "invalid"))
+    )
+    is_tk_err = is_lvl_err or any(
+        k in low
+        for k in (
+            "thinking is not supported",
+            "thinking_config is not supported",
+            "thinkingconfig is not supported",
+            "does not support thinking",
+        )
+    )
+    if not is_tk_err:
+        return None
+    new_cfg = dict(cfg)
+    tk_old = new_cfg.get("thinking_config")
+    if is_lvl_err and isinstance(tk_old, dict) and "thinking_level" in tk_old:
+        cur_lv = str(tk_old.get("thinking_level") or "").strip().upper()
+        tk_new = dict(tk_old)
+        if cur_lv == "MINIMAL":
+            tk_new["thinking_level"] = "LOW"
+            new_cfg["thinking_config"] = tk_new
+            return new_cfg
+        if cur_lv == "XHIGH":
+            tk_new["thinking_level"] = "HIGH"
+            new_cfg["thinking_config"] = tk_new
+            return new_cfg
+        tk_new.pop("thinking_level", None)
+        if tk_new:
+            new_cfg["thinking_config"] = tk_new
+        else:
+            new_cfg.pop("thinking_config", None)
+    else:
+        new_cfg.pop("thinking_config", None)
+    return new_cfg
+
+
 def _safety_score_enabled() -> bool:
     try:
         return bool(app_state.get_setting("safety_score", app_config.SAFETY_SCORE))
@@ -1299,6 +1357,40 @@ def _strip_sse_reasoning_chunk(sse_line: str) -> Optional[str]:
         return sse_line
 
 
+def _extract_sse_body_char_count(sse_chunk: str) -> int:
+    """从单帧 OpenAI SSE 字符串提取真实可见正文/工具参数字符数（跳过 base64 图片避免实况速度虚高）。"""
+    if not sse_chunk or "data:image/" in sse_chunk:
+        return 0
+    for line in sse_chunk.splitlines():
+        line_s = line.strip()
+        if not line_s.startswith("data:"):
+            continue
+        raw = line_s[5:].strip()
+        if not raw or raw == "[DONE]":
+            continue
+        try:
+            obj = json.loads(raw)
+            choices = obj.get("choices") or []
+            if not choices:
+                return 0
+            delta = choices[0].get("delta") or {}
+            total = 0
+            ct = delta.get("content")
+            if isinstance(ct, str) and "data:image/" not in ct:
+                total += len(ct)
+            tcs = delta.get("tool_calls")
+            if isinstance(tcs, list):
+                for tc in tcs:
+                    fn = tc.get("function") if isinstance(tc, dict) else None
+                    args_s = fn.get("arguments") if isinstance(fn, dict) else None
+                    if isinstance(args_s, str):
+                        total += len(args_s)
+            return total
+        except Exception:
+            return 0
+    return 0
+
+
 def _sse_chunk_has_visible_body(sse_line: str) -> bool:
     """判断 SSE 帧是否包含真实的可见正文 (content) 或真实工具调用 (tool_calls)，严格排除纯思考块。"""
     return bool(
@@ -1760,41 +1852,7 @@ async def execute_unified_completion(
     cycle_saw_express_retryable = False
 
     def _strip_unsupported_thinking_config(cfg: Any, err: Any) -> Optional[dict]:
-        """当列表外或未知模型报 400 不支持 thinking_level / thinking_config 时，自动剥离对应字段以便立即重试。"""
-        if not isinstance(cfg, dict) or not cfg.get("thinking_config"):
-            return None
-        low = str(err or "").lower()
-        is_lvl_err = any(
-            k in low
-            for k in (
-                "thinking_level is not supported",
-                "thinking level is not supported",
-                'unknown name "thinkinglevel"',
-                "thinkinglevel",
-            )
-        )
-        is_tk_err = is_lvl_err or any(
-            k in low
-            for k in (
-                "thinking is not supported",
-                "thinking_config is not supported",
-                "thinkingconfig is not supported",
-                "does not support thinking",
-            )
-        )
-        if not is_tk_err:
-            return None
-        new_cfg = dict(cfg)
-        tk_old = new_cfg.get("thinking_config")
-        if is_lvl_err and isinstance(tk_old, dict) and "thinking_level" in tk_old:
-            tk_new = {k: v for k, v in tk_old.items() if k != "thinking_level"}
-            if tk_new:
-                new_cfg["thinking_config"] = tk_new
-            else:
-                new_cfg.pop("thinking_config", None)
-        else:
-            new_cfg.pop("thinking_config", None)
-        return new_cfg
+        return adapt_unsupported_thinking_config(cfg, err)
 
     def _loc_label(loc: str) -> str:
         return loc if loc else "默认"
@@ -2072,7 +2130,7 @@ async def execute_unified_completion(
                                     except Exception as e_pin:
                                         _stripped_tk_fake = _strip_unsupported_thinking_config(unary_cfg, e_pin)
                                         if _stripped_tk_fake is not None:
-                                            print(f"⚠️ [思考参数兼容] 模型 {model_to_call} 不支持 thinking_level/thinking_config，已自动剥离并重试。")
+                                            print(f"⚠️ [思考参数兼容] 模型 {model_to_call} 不支持当前思考参数，已自动降档或剥离并重试。")
                                             unary_cfg = _stripped_tk_fake
                                             continue
                                         rot_spec = _try_rotate_dead_pin_location(
@@ -2228,6 +2286,10 @@ async def execute_unified_completion(
                                     try:
                                         stream_attempt_t0 = time.monotonic()
                                         first_tok_mono: Optional[float] = None
+                                        first_body_mono: Optional[float] = None
+                                        last_body_mono: Optional[float] = None
+                                        body_chunk_count = 0
+                                        first_body_chars = 0
                                         saw_thought_stream = False
                                         stream_gen_obj = await _await_or_abort(
                                             current_client.aio.models.generate_content_stream(
@@ -2361,10 +2423,18 @@ async def execute_unified_completion(
 
                                                 if has_th_in_chunk:
                                                     emitted_reasoning_any = True
-                                                    tracker.note_live_phase("thinking", add_thought_chars=max(1, len(sse_chunk) // 4))
+                                                    tracker.note_live_phase("thinking", add_thought_chars=max(1, len(sse_chunk) // 6))
                                                 if has_vis_in_chunk:
                                                     has_yielded_visible_body = True
-                                                    tracker.note_live_phase("streaming", add_chars=max(1, len(sse_chunk) // 4))
+                                                    _now_b_mono = time.monotonic()
+                                                    _vis_c_len = _extract_sse_body_char_count(sse_chunk)
+                                                    if first_body_mono is None:
+                                                        first_body_mono = _now_b_mono
+                                                        first_body_chars = _vis_c_len
+                                                    last_body_mono = _now_b_mono
+                                                    if _vis_c_len > 0:
+                                                        body_chunk_count += 1
+                                                    tracker.note_live_phase("streaming", add_chars=_vis_c_len)
 
                                                 if not prefill_emitted and '"content":' in sse_chunk and '"content": ""' not in sse_chunk and '"content": null' not in sse_chunk:
                                                     prefill_emitted = True
@@ -2426,6 +2496,11 @@ async def execute_unified_completion(
                                             if rem_synth or _tail_sig:
                                                 if rem_synth:
                                                     has_yielded_visible_body = True
+                                                    if first_body_mono is None:
+                                                        first_body_mono = stream_eof_mono
+                                                        first_body_chars = len(rem_synth)
+                                                    last_body_mono = stream_eof_mono
+                                                    body_chunk_count += 1
                                                     if not has_yielded_output:
                                                         has_yielded_output = True
                                                         any_output_yielded = True
@@ -2457,6 +2532,11 @@ async def execute_unified_completion(
                                             tail = deduper.flush()
                                             if tail:
                                                 has_yielded_visible_body = True
+                                                if first_body_mono is None:
+                                                    first_body_mono = stream_eof_mono
+                                                    first_body_chars = len(tail)
+                                                last_body_mono = stream_eof_mono
+                                                body_chunk_count += 1
                                                 if not has_yielded_output:
                                                     has_yielded_output = True
                                                     any_output_yielded = True
@@ -2482,6 +2562,10 @@ async def execute_unified_completion(
 
                                         if rem_tool_deltas:
                                             has_yielded_visible_body = True
+                                            if first_body_mono is None:
+                                                first_body_mono = stream_eof_mono
+                                            last_body_mono = stream_eof_mono
+                                            body_chunk_count += 1
                                             first_flush_tc = not has_yielded_output
                                             if not has_yielded_output:
                                                 has_yielded_output = True
@@ -2627,11 +2711,25 @@ async def execute_unified_completion(
                                             if first_tok_mono is not None
                                             else max(0.0, stream_eof_mono - stream_attempt_t0)
                                         )
+                                        _s_body_ttft = (
+                                            max(0.0, first_body_mono - stream_attempt_t0)
+                                            if first_body_mono is not None
+                                            else None
+                                        )
+                                        _s_body_span = (
+                                            max(0.0, (last_body_mono or stream_eof_mono) - first_body_mono)
+                                            if first_body_mono is not None
+                                            else 0.0
+                                        )
                                         tracker.finalize_success(
                                             target,
                                             is_cookie=False,
                                             ttft=_s_ttft,
                                             gen_time=_s_gen,
+                                            first_body_ttft=_s_body_ttft,
+                                            body_stream_time=_s_body_span,
+                                            body_chunk_count=body_chunk_count,
+                                            first_body_chars=first_body_chars,
                                             saw_thought_stream=saw_thought_stream,
                                             finish_reason=("tool_calls" if tool_indexer.has_tool_calls(0) else last_finish_reason_str),
                                             raw_finish_reason=raw_upstream_finish_reason,
@@ -2677,7 +2775,7 @@ async def execute_unified_completion(
                                             else None
                                         )
                                         if _stripped_tk_s is not None:
-                                            print(f"⚠️ [思考参数兼容] 模型 {model_to_call} 不支持 thinking_level/thinking_config，已自动剥离并重试。")
+                                            print(f"⚠️ [思考参数兼容] 模型 {model_to_call} 不支持当前思考参数，已自动降档或剥离并重试。")
                                             active_stream_cfg = _stripped_tk_s
                                             continue
                                         _stripped_s_cfg = strip_stream_fc_args_from_config(active_stream_cfg)
@@ -2815,7 +2913,12 @@ async def execute_unified_completion(
                                 if chunk_str.strip().startswith("data:") and '"chatcmpl-keepalive"' not in chunk_str:
                                     has_yielded_output = True
                                     any_output_yielded = True
-                                    tracker.note_live_phase("streaming", add_chars=max(1, len(chunk_str) // 4))
+                                    if '"reasoning_content":' in chunk_str:
+                                        tracker.note_live_phase("thinking", add_thought_chars=max(1, len(chunk_str) // 6))
+                                    else:
+                                        _ck_vis_len = _extract_sse_body_char_count(chunk_str)
+                                        if _ck_vis_len > 0 or "data:image/" in chunk_str:
+                                            tracker.note_live_phase("streaming", add_chars=_ck_vis_len)
                                 yield chunk_str
                             tracker.sync_from_cookie_telemetry(cookie_tel)
                             if cookie_tel.get("cancelled"):
@@ -2830,6 +2933,10 @@ async def execute_unified_completion(
                                     is_cookie=True,
                                     ttft=cookie_tel.get("ttft"),
                                     gen_time=float(cookie_tel.get("gen_time") or 0.0),
+                                    first_body_ttft=cookie_tel.get("first_body_ttft"),
+                                    body_stream_time=float(cookie_tel.get("body_stream_time") or 0.0),
+                                    body_chunk_count=int(cookie_tel.get("body_chunk_count") or 0),
+                                    first_body_chars=int(cookie_tel.get("first_body_chars") or 0),
                                     saw_thought_stream=bool(cookie_tel.get("saw_thought_stream")),
                                     finish_reason=str(cookie_tel.get("finish_reason") or "stop"),
                                     raw_finish_reason=str(cookie_tel.get("raw_finish_reason") or ""),
@@ -3070,7 +3177,7 @@ async def execute_unified_completion(
                         except Exception as e_pin_call:
                             _stripped_tk_ns = _strip_unsupported_thinking_config(unary_cfg, e_pin_call)
                             if _stripped_tk_ns is not None:
-                                print(f"⚠️ [思考参数兼容] 模型 {model_to_call} 不支持 thinking_level/thinking_config，已自动剥离并重试。")
+                                print(f"⚠️ [思考参数兼容] 模型 {model_to_call} 不支持当前思考参数，已自动降档或剥离并重试。")
                                 unary_cfg = _stripped_tk_ns
                                 continue
                             rot_ns_spec = _try_rotate_dead_pin_location(

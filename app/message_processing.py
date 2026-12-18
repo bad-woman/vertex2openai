@@ -435,6 +435,20 @@ def _decode_data_uri_or_b64(
         return None
 
 
+def _is_youtube_url(url: str) -> bool:
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        return False
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"):
+            return bool(parsed.path and parsed.path != "/")
+    except Exception:
+        return False
+    return False
+
+
 def _extract_openai_media_part(
     part_item: Dict[str, Any],
     *,
@@ -483,6 +497,14 @@ def _extract_openai_media_part(
                 "display_name": filename,
             }
 
+        if _is_youtube_url(file_url):
+            return {
+                "kind": "uri",
+                "file_uri": file_url,
+                "mime_type": explicit_mime or "video/mp4",
+                "display_name": filename,
+            }
+
         raw_src = file_data or (file_url if file_url.startswith("data:") else "")
         if raw_src:
             decoded = _decode_data_uri_or_b64(raw_src, filename=filename, explicit_mime=explicit_mime)
@@ -494,7 +516,12 @@ def _extract_openai_media_part(
             return {"kind": "inline", "data": raw_b, "mime_type": mime, "display_name": filename}
 
         if file_url.startswith(("http://", "https://")):
-            fetched = fetch_remote_image(file_url)
+            fetched = fetch_remote_media(
+                file_url,
+                images_only=False,
+                filename=filename,
+                explicit_mime=explicit_mime,
+            )
             if fetched:
                 raw_b, mime = fetched
                 if mime.startswith("image/") and not for_model_role:
@@ -2399,10 +2426,18 @@ def _is_blocked_host(host: str) -> bool:
     return False
 
 
-def fetch_remote_image(url: str, timeout: float = 10.0) -> Optional[Tuple[bytes, str]]:
+def fetch_remote_media(
+    url: str,
+    timeout: float = 15.0,
+    *,
+    images_only: bool = False,
+    filename: str = "",
+    explicit_mime: str = "",
+) -> Optional[Tuple[bytes, str]]:
     from urllib.parse import urlparse
 
     check_host = not app_config.PROXY_URL
+    label = "图片" if images_only else "媒体文件"
     try:
         parsed = urlparse(url)
         if parsed.scheme not in ("http", "https"):
@@ -2430,18 +2465,32 @@ def fetch_remote_image(url: str, timeout: float = 10.0) -> Optional[Tuple[bytes,
                     continue
 
                 resp.raise_for_status()
-                mime = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
-                if mime and not mime.startswith("image/"):
-                    raise ValueError(f"响应不是图片（content-type={mime}）")
+                raw_header_mime = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                if images_only:
+                    mime = raw_header_mime or "image/jpeg"
+                    if not mime.startswith("image/"):
+                        raise ValueError(f"响应不是图片（content-type={mime}）")
+                else:
+                    if explicit_mime:
+                        mime = _infer_mime_type(filename or current, explicit_mime)
+                    elif raw_header_mime and raw_header_mime not in ("application/octet-stream", "binary/octet-stream"):
+                        mime = raw_header_mime
+                    else:
+                        mime = _infer_mime_type(filename or current, "")
                 data = resp.content
                 if len(data) > MAX_REMOTE_IMAGE_BYTES:
                     raise ValueError(
-                        f"图片超过 {MAX_REMOTE_IMAGE_BYTES // (1024 * 1024)}MB 上限（{len(data)} 字节）")
-                return data, mime or "image/jpeg"
+                        f"{label}超过 {MAX_REMOTE_IMAGE_BYTES // (1024 * 1024)}MB 上限（{len(data)} 字节）"
+                    )
+                return data, mime
             raise ValueError("重定向次数过多")
     except Exception as e:
-        print(f"⚠️ [图片处理] 获取远程图片失败，已跳过：{url[:120]}，原因：{e}")
+        print(f"⚠️ [{label}处理] 获取远程{label}失败，已跳过：{url[:120]}，原因：{e}")
         return None
+
+
+def fetch_remote_image(url: str, timeout: float = 10.0) -> Optional[Tuple[bytes, str]]:
+    return fetch_remote_media(url, timeout=timeout, images_only=True)
 
 
 def _wire_image_part(raw_bytes: bytes, mime_type: str, for_model_role: bool = False) -> Dict[str, Any]:
