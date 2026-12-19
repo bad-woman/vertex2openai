@@ -1,3 +1,20 @@
+## 2026-12-19 新增 `gemini-helium` 五档思考支持、模型拉取刷新修复与工程整理
+
+### 1. `gemini-helium` 五档思考与无数字新世代默认能力（`vertexModels.json`、`app/model_loader.py`、`app/model_capabilities.py`、`app/api_helpers.py`）
+- **五档思考与 64K 一元上限**：新增 `gemini-helium`（支持 `minimal / low / medium / high / xhigh` 五档思考，一元上限 `65536`，1M 统一上下文）；新增 `default_capabilities` 顶层模板与 `gemini-five` 分组，后续无数字元素命名新模型无需写新正则即可自动继承五档思考，并在遇到 HTTP 400 不支持档位时先向内自动退档（`MINIMAL → LOW`、`XHIGH → HIGH`）再回退。
+- **压制思考按模型最低合法档下发**：关闭思考时自动夹到该模型自身支持的最低档（`gemini-helium` 下发 `minimal`，`gemini-4-neon` 下发 `low`）。
+
+### 2. `-search` 组合后缀、速度测速、文案与多模态文件修复（`app/api_helpers.py`、`app/call_tracker.py`、`app/upstreams/cookie_proxy.py`、`app/message_processing.py`、`app/static/app.js`、`app/static/index.html`、`app/error_utils.py`）
+- **`-search` 与 `-think-xxx` 任意后缀顺序兼容**：统一通过 `has_search_suffix()` 识别，修复组合后缀漏启 Google Search 或绕过沙箱互斥判断的问题。
+- **修复 `tok/s` 偶发爆几千的失真计算**：仅在真流式满足有效正文分片与耗时门槛时按纯吐字测速，长隐式思考短回复或单包工具调用统一按总耗时均速估算；同步修正三段耗时条归属。
+- **文案与多模态补齐**：调用记录与实况脉冲的 `STOP` 徽章改为清晰中文 `成功`，更新陈旧思考档位说明；`type: "file" / "document"` 放行远程 HTTP/HTTPS 文档/音视频抓取（保留 SSRF 与 20MB 校验），并支持 YouTube 链接以原生 URI 直传。
+
+### 3. 修复模型拉取长期卡旧缓存与工程基建整理（`app/model_loader.py`、`app/routes/models_api.py`、`app/routes/admin_api.py`、`app/auth.py`、`.github/workflows/docker-image.yml`、`docker-compose.yml`、`.gitignore`、`.dockerignore`）
+- **`/v1/models` 实时拉取、ETag 条件缓存与日志回执**：将 3600 秒静默缓存缩短为 60 秒 CDN 友好防抖，使用标准 `If-None-Match`（`ETag`）条件请求，未变更时由 Fastly/GitHub 直接返回 `HTTP 304`（0 字节传输、不击穿 CDN），每次拉取均在实时日志输出明确回执；远程拉取优先加入 GitHub Contents API 实时源排在慢速 jsDelivr 之前，回退本地时自动缩短重试冷却至 15 秒；控制台 `/api/capabilities` 刷新页面同步共享 60 秒刷新窗口。
+- **CI / Docker / 安全与代码去重**：修复 GHCR 工作流在 `pull_request` 阶段误推镜像并收紧权限；补齐 `.dockerignore`、更新 `.gitignore` 纳入 `metrics.db` 与 `data/`、更新 `docker-compose.yml` 去掉废弃 `version` 字段；`app/auth.py` 升级为 `secrets.compare_digest` 常量时间比对；收拢 `api_helpers` / `cookie_proxy` / `express_sdk` 间重复的调试采样器与预填充辅助函数，清理未使用的 `sanitize_synthetic_tail`。
+
+---
+
 ## 2026-11-19 新增 `gemini-4-neon`、模型分类配置驱动与双通道 Function Calling / 思考签名深度修复
 
 ### 1. 新增 `gemini-4-neon` & `vertexModels.json` 分类能力驱动（`vertexModels.json`、`app/model_loader.py`、`app/model_capabilities.py`、`app/main.py`、`README.md`）

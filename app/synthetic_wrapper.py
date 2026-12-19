@@ -1433,22 +1433,6 @@ def analyze_synthetic_tail(
     return text, False, len(guard._held) > TAIL_HOLD
 
 
-def sanitize_synthetic_tail(
-    text: str,
-    emit_tool_name: str = "",
-    base_lex: Optional[LexicalState] = None,
-    at_eof: bool = True,
-) -> Tuple[str, bool]:
-    """检测并平滑切除尾部闭合溢出（兼容原函数签名）。"""
-    clean, halted, _ = analyze_synthetic_tail(
-        text,
-        emit_tool_name=emit_tool_name or DEFAULT_SYNTHETIC_TOOL_NAME,
-        base_lex=base_lex,
-        at_eof=at_eof,
-    )
-    return clean, halted
-
-
 def _scan_truncated_json_content(raw: str) -> Optional[str]:
     """当字符串形式的 args 被截断导致 json.loads 失败时，有界提取 "content" 字符串已生成部分。"""
     s = (raw or "").strip()

@@ -30,6 +30,8 @@ from message_processing import (
     _create_safety_ratings_html,
     apply_console_injection,
     apply_prefill_compat,
+    select_prefill_template as _prefill_tpl,
+    format_prefill_compat_log as _prefill_log,
     strip_prefill_overlap,
     PrefillDeduper,
     FunctionCallStreamAssembler,
@@ -74,6 +76,10 @@ from error_utils import (
     create_openai_error_response,
     redact_sensitive_text,
     sanitize_public_error_message,
+    _DEBUG_OPAQUE_KEYS,
+    _compact_debug_obj,
+    _summ_obj,
+    _RawSampler,
 )
 
 # ========== 重试与错误分类关键词 ==========
@@ -291,27 +297,6 @@ def _safety_html_if_enabled(ratings: Any) -> str:
     if not app_state.get_setting("safety_score", app_config.SAFETY_SCORE):
         return ""
     return _create_safety_ratings_html(ratings)
-
-
-def _prefill_tpl(user_template: str, is_image_model: bool) -> str:
-    """选用续写指令：生图模型在用户未自定义时改用要图片的那句。"""
-    tpl = (user_template or "").strip()
-    if tpl:
-        return tpl
-    return DEFAULT_IMAGE_PREFILL_NUDGE if is_image_model else ""
-
-
-def _prefill_log(mode: str, prefill_text: str) -> str:
-    """按模式说明预填充被怎么处理了。"""
-    n = len(prefill_text)
-    if mode == "keep_turn":
-        return (f"🩹 [预填充兼容] 预填充（{n} 字）保留为 model 轮次，其后补一句续写推动语；"
-                "输出会把它拼回开头。")
-    if mode == "minimal":
-        return ("🩹 [预填充兼容] 仅补占位 user 保证不报错；预填充**不会**拼回输出开头"
-                "（预设的思考开标签可能因此缺失，酒馆正则会抓不到）。")
-    return (f"🩹 [预填充兼容] 预填充（{n} 字）已并入末尾 user 消息作为续写指令，并将拼回输出开头。"
-            "若预填充停在半截词/半截标签且模型接不上，可试试「保留模型轮次」。")
 
 
 def _is_retryable_error(error_msg: str) -> bool:
@@ -1284,95 +1269,6 @@ def _is_thought_part(part: dict) -> bool:
     if isinstance(t, str):
         return t.strip().lower() == "true"
     return bool(t)
-
-
-_DEBUG_OPAQUE_KEYS = frozenset({
-    "data",
-    "thoughtSignature",
-    "thought_signature",
-    "continuation_token",
-    "continuationToken",
-})
-
-
-def _compact_debug_obj(val: Any, _depth: int = 0) -> Any:
-    """递归精简调试对象：折叠 Base64/签名并首尾节选长正文，完整保留尾部 finishReason / usageMetadata / safetyRatings。"""
-    if _depth > 8:
-        return "<嵌套过深已省略>"
-    if isinstance(val, dict):
-        out = {}
-        for k, v in val.items():
-            if k == "sdk_http_response" and isinstance(v, dict):
-                headers = v.get("headers")
-                req_id = ""
-                if isinstance(headers, dict):
-                    for hk, hv in headers.items():
-                        if str(hk).lower() == "x-goog-request-id":
-                            req_id = str(hv)
-                            break
-                if req_id:
-                    out["request_id"] = req_id
-                continue
-            if k in _DEBUG_OPAQUE_KEYS and isinstance(v, str) and len(v) > 40:
-                out[k] = f"<已省略 {len(v)} 字符>"
-                continue
-            out[k] = _compact_debug_obj(v, _depth + 1)
-        return out
-    if isinstance(val, list):
-        if len(val) > 12:
-            head_items = [_compact_debug_obj(x, _depth + 1) for x in val[:6]]
-            tail_items = [_compact_debug_obj(x, _depth + 1) for x in val[-3:]]
-            return head_items + [f"<已省略 {len(val) - 9} 项>"] + tail_items
-        return [_compact_debug_obj(x, _depth + 1) for x in val]
-    if isinstance(val, str) and len(val) > 220:
-        omitted = len(val) - 180
-        return f"{val[:90]} …[已省略 {omitted} 字]… {val[-90:]}"
-    return val
-
-
-def _summ_obj(obj: dict, width: int = 4000) -> str:
-    compacted = _compact_debug_obj(obj)
-    try:
-        s = json.dumps(compacted, ensure_ascii=False)
-    except Exception:
-        s = str(compacted)
-    s = re.sub(
-        r'"(data|thoughtSignature|thought_signature|continuation_token|continuationToken)":\s*"[A-Za-z0-9+/=_-]{40,}"',
-        r'"\1": "<长Base64已省略>"',
-        s,
-    )
-    if len(s) <= width:
-        return s
-    head = max(400, int(width * 0.55))
-    tail = max(400, width - head - 24)
-    return f"{s[:head]} …[总长超限，已省略中间 {len(s) - head - tail} 字]… {s[-tail:]}"
-
-
-class _RawSampler:
-    def __init__(self, keep: int = 2):
-        self.keep = keep
-        self.head: list = []
-        self.tail: list = []
-        self.count = 0
-
-    def add(self, obj: dict):
-        self.count += 1
-        if len(self.head) < self.keep:
-            self.head.append(_summ_obj(obj))
-        else:
-            self.tail.append(_summ_obj(obj))
-            if len(self.tail) > self.keep:
-                self.tail.pop(0)
-
-    def dump(self) -> str:
-        if self.count == 0:
-            return "（上游未返回任何可解析的 JSON 对象）"
-        lines = [f"共 {self.count} 个对象；首尾样本："]
-        lines += [f"  ▸ {s}" for s in self.head]
-        if self.tail:
-            lines.append("  …")
-            lines += [f"  ▸ {s}" for s in self.tail]
-        return "\n".join(lines)
 
 
 def _extract_from_results(obj: dict):

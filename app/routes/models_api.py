@@ -1,23 +1,20 @@
 import time
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 from typing import List, Dict, Any, Set
 from auth import get_api_key
-from model_loader import get_express_models, refresh_models_config_cache
+from model_loader import ensure_models_config_fresh, get_express_models
 from runtime_state import app_state
 import model_capabilities as mc
 
 router = APIRouter()
-_last_model_fetch_time = 0
+MODELS_REFRESH_TTL_SECONDS = 60.0
 
 
 @router.get("/v1/models")
 async def list_models(fastapi_request: Request, api_key: str = Depends(get_api_key)):
-    global _last_model_fetch_time
-
     current_time = time.time()
-    if current_time - _last_model_fetch_time > 3600:
-        await refresh_models_config_cache()
-        _last_model_fetch_time = current_time
+    refreshed = await ensure_models_config_fresh(max_age_seconds=MODELS_REFRESH_TTL_SECONDS)
 
     express_key_manager_instance = fastapi_request.app.state.express_key_manager
 
@@ -52,4 +49,16 @@ async def list_models(fastapi_request: Request, api_key: str = Depends(get_api_k
     for model_id in raw_models:
         add_model(model_id)
 
-    return {"object": "list", "data": sorted(final_model_list, key=lambda item: item["id"])}
+    if not (has_express_key or has_web_proxy):
+        print("⚠️ [模型列表] 已收到 /v1/models 请求，但当前既未配置可用 Express API Key 也未开启 Cookie 直连，返回空列表。")
+    else:
+        source_note = "已检查并同步最新配置" if refreshed else f"沿用 {int(MODELS_REFRESH_TTL_SECONDS)}s 内已同步缓存"
+        print(
+            f"📋 [模型列表] 已响应 /v1/models（{source_note}）："
+            f"共 {len(final_model_list)} 个模型（{len(raw_models)} 个基础模型）。"
+        )
+
+    return JSONResponse(
+        content={"object": "list", "data": sorted(final_model_list, key=lambda item: item["id"])},
+        headers={"Cache-Control": "no-store"},
+    )

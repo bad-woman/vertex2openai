@@ -26,7 +26,7 @@ from cookie_auth import validate_cookie
 from live_tracker import live_tracker
 from logger import call_recorder, rt_logger, stats
 from metrics_store import key_fingerprint, metrics_store
-from model_loader import get_express_models, get_model_categories
+from model_loader import ensure_models_config_fresh, get_express_models, get_model_categories
 from models import OpenAIMessage, OpenAIRequest
 from runtime_state import app_state
 from synthetic_wrapper import create_sandbox_spec, supports_stream_fc_args
@@ -345,6 +345,7 @@ async def update_settings_api(request: Request, _auth: bool = Depends(require_au
 @router.get("/api/capabilities")
 async def get_capabilities_api(_auth: bool = Depends(require_auth)):
     try:
+        await ensure_models_config_fresh(max_age_seconds=60.0)
         models = await get_express_models()
         categories = await get_model_categories()
     except Exception:
@@ -353,7 +354,8 @@ async def get_capabilities_api(_auth: bool = Depends(require_auth)):
     caps = {m: mc.capabilities_summary(m, app_state.get_effective_settings(m)) for m in models}
     overrides = app_state.get_model_overrides()
     return JSONResponse(
-        content={"models": models, "categories": categories, "capabilities": caps, "overrides": overrides}
+        content={"models": models, "categories": categories, "capabilities": caps, "overrides": overrides},
+        headers={"Cache-Control": "no-store"},
     )
 
 
