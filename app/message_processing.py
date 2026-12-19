@@ -671,6 +671,27 @@ DEFAULT_IMAGE_PREFILL_NUDGE = (
 )
 
 
+def select_prefill_template(user_template: str, is_image_model: bool) -> str:
+    """选用续写指令：生图模型在用户未自定义时改用默认出图推动语。"""
+    tpl = (user_template or "").strip()
+    if tpl:
+        return tpl
+    return DEFAULT_IMAGE_PREFILL_NUDGE if is_image_model else ""
+
+
+def format_prefill_compat_log(mode: str, prefill_text: str) -> str:
+    """按模式说明预填充兼容改写方式（Express / Cookie 双通道共用）。"""
+    n = len(prefill_text)
+    if mode == "keep_turn":
+        return (f"🩹 [预填充兼容] 预填充（{n} 字）保留为 model 轮次，其后补一句续写推动语；"
+                "输出会把它拼回开头。")
+    if mode == "minimal":
+        return ("🩹 [预填充兼容] 仅补占位 user 保证不报错；预填充**不会**拼回输出开头"
+                "（预设的思考开标签可能因此缺失，酒馆正则会抓不到）。")
+    return (f"🩹 [预填充兼容] 预填充（{n} 字）已并入末尾 user 消息作为续写指令，并将拼回输出开头。"
+            "若预填充停在半截词/半截标签且模型接不上，可试试「保留模型轮次」。")
+
+
 def apply_console_injection(
     messages: List[OpenAIMessage],
     system_text: str = "",

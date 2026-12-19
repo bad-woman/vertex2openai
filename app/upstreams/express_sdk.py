@@ -1,5 +1,6 @@
 from collections import OrderedDict
 from functools import partial
+import re
 from typing import Any, Optional, Tuple
 
 import google.genai
@@ -18,7 +19,8 @@ from message_processing import (
     create_gemini_prompt,
     apply_prefill_compat,
     apply_console_injection,
-    DEFAULT_IMAGE_PREFILL_NUDGE,
+    select_prefill_template as _prefill_tpl,
+    format_prefill_compat_log as _prefill_log,
 )
 from http_options import get_http_options, should_use_priority_paygo
 import model_capabilities as mc
@@ -33,6 +35,9 @@ from synthetic_wrapper import (
 )
 
 
+_THINK_SUFFIX_RE = re.compile(r"-think-(?:minimal|low|medium|high|xhigh|off|none)$")
+
+
 def _normalize_model_name(model_name: str) -> tuple[str, bool]:
     raw_name = (model_name or "").strip()
     is_grounded_search = False
@@ -42,20 +47,12 @@ def _normalize_model_name(model_name: str) -> tuple[str, bool]:
             is_grounded_search = True
             raw_name = raw_name[:-len("-search")]
             continue
-        import re as _re
-        m_th = _re.search(r"-think-(?:minimal|low|medium|high|xhigh|off|none)$", low)
+        m_th = _THINK_SUFFIX_RE.search(low)
         if m_th:
             raw_name = raw_name[:m_th.start()]
             continue
         break
     return raw_name, is_grounded_search
-
-
-def _prefill_tpl(user_template: str, is_image_model: bool) -> str:
-    tpl = (user_template or "").strip()
-    if tpl:
-        return tpl
-    return DEFAULT_IMAGE_PREFILL_NUDGE if is_image_model else ""
 
 
 def _build_thinking_config(base_model_name: str, request: OpenAIRequest, is_image_model: bool,
@@ -86,18 +83,6 @@ def _build_thinking_config(base_model_name: str, request: OpenAIRequest, is_imag
         print(f"🔎 [出站调试] Express 通道 模型={base_model_name} thinkingConfig={thinking_config}")
 
     return thinking_config
-
-
-def _prefill_log(mode: str, prefill_text: str) -> str:
-    n = len(prefill_text)
-    if mode == "keep_turn":
-        return (f"🩹 [预填充兼容] 预填充（{n} 字）保留为 model 轮次，其后补一句续写推动语；"
-                "输出会把它拼回开头。")
-    if mode == "minimal":
-        return ("🩹 [预填充兼容] 仅补占位 user 保证不报错；预填充**不会**拼回输出开头"
-                "（预设的思考开标签可能因此缺失，酒馆正则会抓不到）。")
-    return (f"🩹 [预填充兼容] 预填充（{n} 字）已并入末尾 user 消息作为续写指令，并将拼回输出开头。"
-            "若预填充停在半截词/半截标签且模型接不上，可试试「保留模型轮次」。")
 
 
 _ENDPOINT_LOGGED = False

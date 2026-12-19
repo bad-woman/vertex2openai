@@ -1,6 +1,7 @@
 import httpx
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any, List, Dict, Optional
 
@@ -8,9 +9,14 @@ import config as app_config
 
 _model_cache: Optional[Dict[str, Any]] = None
 _local_fallback_cache: Optional[Dict[str, Any]] = None
+_remote_etags: Dict[str, str] = {}
+_remote_configs_by_url: Dict[str, Dict[str, Any]] = {}
+_last_refresh_mono: float = 0.0
+_last_refresh_fallback: bool = False
 _cache_lock = asyncio.Lock()
 DEFAULT_MODELS_CONFIG_URL = "https://raw.githubusercontent.com/bad-woman/vertex2openai/main/vertexModels.json"
 FALLBACK_MODELS_CONFIG_URLS = [
+    "https://api.github.com/repos/bad-woman/vertex2openai/contents/vertexModels.json?ref=main",
     "https://cdn.jsdelivr.net/gh/bad-woman/vertex2openai@main/vertexModels.json",
 ]
 
@@ -290,14 +296,32 @@ def get_cached_default_capabilities() -> Optional[Dict[str, Any]]:
     return None
 
 
+def _build_fetch_request(url: str) -> tuple[str, Dict[str, str]]:
+    """构造标准 CDN 友好的请求头：不追加缓存穿透时间戳，配合 ETag 条件请求避免击穿 CDN 与浪费额度。"""
+    headers: Dict[str, str] = {
+        "User-Agent": "vertex2openai",
+    }
+    if "api.github.com/repos/" in url:
+        headers["Accept"] = "application/vnd.github.raw+json"
+    if _model_cache is not None and url in _remote_configs_by_url:
+        etag = _remote_etags.get(url)
+        if etag:
+            headers["If-None-Match"] = etag
+    return url, headers
+
+
 async def fetch_and_parse_models_config() -> Optional[Dict[str, Any]]:
+    global _last_refresh_fallback
     primary_url = app_config.MODELS_CONFIG_URL or DEFAULT_MODELS_CONFIG_URL
     urls_to_try = [primary_url]
     for fallback_url in FALLBACK_MODELS_CONFIG_URLS:
         if fallback_url not in urls_to_try:
             urls_to_try.append(fallback_url)
 
-    client_args = {"timeout": 20.0}
+    client_args: Dict[str, Any] = {
+        "timeout": httpx.Timeout(10.0, connect=5.0),
+        "follow_redirects": True,
+    }
     if app_config.PROXY_URL:
         client_args["proxy"] = app_config.PROXY_URL
     if app_config.SSL_CERT_FILE:
@@ -306,12 +330,29 @@ async def fetch_and_parse_models_config() -> Optional[Dict[str, Any]]:
     async with httpx.AsyncClient(**client_args) as client:
         for index, url in enumerate(urls_to_try, start=1):
             print(f"🌐 [模型配置] 正在获取远程模型配置（第 {index} 个地址）：{url}")
+            target_url, headers = _build_fetch_request(url)
             try:
-                response = await client.get(url)
+                response = await client.get(target_url, headers=headers)
+                if response.status_code == 304 and url in _remote_configs_by_url:
+                    merged = _merge_configs(_remote_configs_by_url[url], _load_local_models_config())
+                    _last_refresh_fallback = False
+                    print(
+                        f"✅ [模型配置] 远程模型配置无变更（HTTP 304 命中 ETag），继续沿用最新配置"
+                        f"（共 {len(merged['models'])} 个模型"
+                        + (f"，{len(merged['categories'])} 个分类" if merged.get("categories") else "")
+                        + "）。"
+                    )
+                    return merged
                 response.raise_for_status()
                 normalized = _normalize_models_config(response.json())
                 if normalized is not None:
+                    resp_headers = getattr(response, "headers", None) or {}
+                    etag = resp_headers.get("etag") or resp_headers.get("ETag")
+                    if etag:
+                        _remote_etags[url] = str(etag)
+                    _remote_configs_by_url[url] = normalized
                     merged = _merge_configs(normalized, _load_local_models_config())
+                    _last_refresh_fallback = False
                     print(
                         f"✅ [模型配置] 远程模型配置加载成功，与本地合并后共 {len(merged['models'])} 个模型"
                         + (f"（{len(merged['categories'])} 个分类）" if merged.get("categories") else "")
@@ -328,12 +369,13 @@ async def fetch_and_parse_models_config() -> Optional[Dict[str, Any]]:
             except Exception as exc:
                 print(f"⚠️ [模型配置] 加载远程模型配置时出现异常，准备尝试下一个地址：{exc}")
 
+    _last_refresh_fallback = True
     print("⚠️ [模型配置] 所有远程模型配置地址都不可用，将回退到本地 vertexModels.json。")
     return _load_local_models_config()
 
 
 async def get_models_config() -> Dict[str, Any]:
-    global _model_cache
+    global _model_cache, _last_refresh_mono
     async with _cache_lock:
         if _model_cache is None:
             print("📦 [模型配置] 缓存为空，正在初始化模型列表。")
@@ -341,6 +383,8 @@ async def get_models_config() -> Dict[str, Any]:
             if _model_cache is None:
                 print("⚠️ [模型配置] 模型配置初始化失败，当前模型列表为空。")
                 _model_cache = dict(_EMPTY_CONFIG)
+            else:
+                _last_refresh_mono = time.monotonic()
     return _model_cache
 
 
@@ -355,12 +399,46 @@ async def get_model_categories() -> List[Dict[str, Any]]:
 
 
 async def refresh_models_config_cache() -> bool:
-    global _model_cache
+    global _model_cache, _last_refresh_mono
     print("🔄 [模型配置] 正在刷新模型配置缓存。")
     async with _cache_lock:
         new_config = await fetch_and_parse_models_config()
         if new_config is not None:
             _model_cache = new_config
+            _last_refresh_mono = time.monotonic()
+            print("✅ [模型配置] 模型配置缓存刷新成功。")
+            return True
+        print("❌ [模型配置] 模型配置缓存刷新失败。")
+        return False
+
+
+async def ensure_models_config_fresh(max_age_seconds: float = 60.0) -> bool:
+    """确保模型配置缓存不过期（CDN 友好，配合 ETag 条件请求）。
+    - 缓存为空或距上次刷新超过 max_age_seconds（默认 60 秒）时自动向远程检查更新；
+    - 若上次拉取因网络问题回退到了本地文件，则冷却缩短至最多 15 秒以便恢复后尽快重试；
+    - 返回 True 表示本次实际执行了远程检查/刷新，False 表示沿用短时缓存。
+    """
+    global _model_cache, _last_refresh_mono
+
+    def _is_fresh() -> bool:
+        if _model_cache is None or _last_refresh_mono <= 0.0:
+            return False
+        effective_ttl = max(0.0, float(max_age_seconds))
+        if _last_refresh_fallback:
+            effective_ttl = min(effective_ttl, 15.0)
+        return (time.monotonic() - _last_refresh_mono) < effective_ttl
+
+    if _is_fresh():
+        return False
+
+    async with _cache_lock:
+        if _is_fresh():
+            return False
+        print("🔄 [模型配置] 正在刷新模型配置缓存。")
+        new_config = await fetch_and_parse_models_config()
+        if new_config is not None:
+            _model_cache = new_config
+            _last_refresh_mono = time.monotonic()
             print("✅ [模型配置] 模型配置缓存刷新成功。")
             return True
         print("❌ [模型配置] 模型配置缓存刷新失败。")
