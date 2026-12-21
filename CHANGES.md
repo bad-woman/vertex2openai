@@ -1,3 +1,27 @@
+## 2026-12-21 后端三大核心模块零行为变更纯结构拆分
+
+### 1. `app/message_processing.py` 拆分（`3,036 → 1,391` 行）
+- 抽离 3 个职责单一的底层子模块：
+  - `app/media_utils.py`（561 行）：图片压缩（`optimize_image_bytes`）、SSRF 防护（`_is_blocked_host`）、YouTube URI 识别与远程媒体抓取（`fetch_remote_media` / `openai_content_to_wire_parts`）；
+  - `app/prefill_compat.py`（570 行）：预填充兼容模式（`smart` / `keep_turn` / `minimal`）、思维链守卫、控制台注入与流式去重（`PrefillDeduper`）；
+  - `app/fc_stream_assembler.py`（606 行）：`FunctionCallStreamAssembler` 及流式分片工具调用参数（`partialArgs` / `willContinue`）聚合辅助逻辑。
+- `app/message_processing.py` 顶部 100% 原名再导出全部迁出符号，保持零行为变更与外部导入零破坏。
+
+### 2. `app/upstreams/cookie_proxy.py` 外围拆分（`3,640 → 1,802` 行）
+- 抽离 2 个外围子模块（严格单向依赖 `cookie_proxy → cookie_usage → cookie_protocol`）：
+  - `app/upstreams/cookie_protocol.py`（1,444 行）：`batchGraphql` 协议组包、`_cookie_ui_schema` 清洗、错误分类（`CookieAttemptError`）、消息转换、流对象解析与 SSE 帧组装；
+  - `app/upstreams/cookie_usage.py`（546 行）：`CountTokens` 计量请求构造、结果提取与 Studio usage 映射。
+- `CookieProxyUpstream` 及核心请求/流式收发主体原样保留，顶部 100% 原名再导出全部迁出符号。
+
+### 3. `app/api_helpers.py` 外围拆分（`3,344 → 2,132` 行）
+- 抽离 `app/generation_helpers.py`（1,258 行）：生成参数配置（`create_generation_config`）、思考档位自适应退档（`adapt_unsupported_thinking_config`）、出站调试报告、`ToolCallIndexer`、流式转换与假流式 SSE 切片/去重/字数统计辅助函数。
+- 核心调度主体 `execute_unified_completion`（1,991 行）原样保留，顶部 100% 原名再导出全部迁出符号并维持既有 `error_utils` / `call_tracker` 兼容导出。
+
+### 4. 兼容性与工程洁净保证
+- 全部 6 个新拆模块严格遵循 `WORKDIR /app` 扁平导入与单向无环依赖（零循环导入、零双份可变全局状态/缓存），前端静态资源、路由契约、`app/requirements.txt` 与 Docker 打包规则均无破坏性改动。
+
+---
+
 ## 2026-12-19 新增 `gemini-helium` 五档思考支持、模型拉取刷新修复与工程整理
 
 ### 1. `gemini-helium` 五档思考与无数字新世代默认能力（`vertexModels.json`、`app/model_loader.py`、`app/model_capabilities.py`、`app/api_helpers.py`）
