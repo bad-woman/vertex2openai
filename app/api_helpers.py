@@ -29,6 +29,7 @@ from error_utils import (
     _describe_empty_gemini_response,
     is_retryable_exception,
     is_express_auth_or_billing_error,
+    is_location_unsupported_error,
     is_location_pin_failure,
     _emit_credential_invalid_warning,
     _DEBUG_OPAQUE_KEYS,
@@ -98,6 +99,51 @@ from synthetic_wrapper import (
 class _MalformedSandboxFallback(Exception):
     """内部控制流异常：当抗截断沙箱在尚未产出任何可见正文前触发 MALFORMED_FUNCTION_CALL 时，0 等待就地切换为无沙箱原生模式重连。"""
     pass
+
+
+# 进程内按 (model, location) 缓存 404 / 不支持的区域（TTL 30 分钟），避免每次请求重复撞 404
+_UNSUPPORTED_LOCATION_TTL_SECONDS = 1800.0
+_UNSUPPORTED_MODEL_LOCATIONS: Dict[tuple[str, str], float] = {}
+
+
+def _location_cache_key(model_name: str, location: str) -> tuple[str, str]:
+    return (mc._strip_known_suffixes(model_name), str(location or "").strip().lower())
+
+
+def mark_model_location_unsupported(
+    model_name: str,
+    location: str,
+    *,
+    ttl_seconds: float = _UNSUPPORTED_LOCATION_TTL_SECONDS,
+) -> None:
+    """记录某模型在指定区域返回 404/不支持（进程内短期记忆，默认 30 分钟）。"""
+    m_key, loc_key = _location_cache_key(model_name, location)
+    if not m_key or not loc_key:
+        return
+    now = time.monotonic()
+    expired = [k for k, exp in _UNSUPPORTED_MODEL_LOCATIONS.items() if exp <= now]
+    for k in expired:
+        _UNSUPPORTED_MODEL_LOCATIONS.pop(k, None)
+    _UNSUPPORTED_MODEL_LOCATIONS[(m_key, loc_key)] = now + max(1.0, float(ttl_seconds))
+
+
+def is_model_location_unsupported(model_name: str, location: str) -> bool:
+    """检查某模型在指定区域是否处于 404/不支持的短期拉黑期内。"""
+    m_key, loc_key = _location_cache_key(model_name, location)
+    if not m_key or not loc_key:
+        return False
+    exp = _UNSUPPORTED_MODEL_LOCATIONS.get((m_key, loc_key))
+    if exp is None:
+        return False
+    if exp <= time.monotonic():
+        _UNSUPPORTED_MODEL_LOCATIONS.pop((m_key, loc_key), None)
+        return False
+    return True
+
+
+def clear_unsupported_model_locations() -> None:
+    """清空进程内模型-区域 404 短期记忆缓存。"""
+    _UNSUPPORTED_MODEL_LOCATIONS.clear()
 
 
 _THINKING_CUTOFF_REWRITE_NUDGE = (
@@ -531,17 +577,42 @@ async def execute_unified_completion(
     max_retries, backoff_sec = get_retry_settings()
     if disable_retries:
         max_retries = 0
-    is_image_request = mc.get_profile(request_obj.model)["is_image"]
+    model_profile = mc.get_profile(request_obj.model)
+    is_image_request = model_profile["is_image"]
+    declared_express_locations = model_profile.get("express_locations")
+    allowed_express_locs = (
+        {str(x).strip().lower() for x in declared_express_locations if str(x).strip()}
+        if isinstance(declared_express_locations, (list, tuple, set)) and declared_express_locations
+        else None
+    )
 
-    primary_location = str(app_state.get_setting("express_location", "global") or "").strip()
+    primary_location = str(app_state.get_setting("express_location", "global") or "").strip().lower()
     loc_fallback_enabled = bool(app_state.get_setting("express_location_fallback_enabled", False))
     raw_loc_fallbacks = app_state.get_setting("express_location_fallbacks", []) or []
-    location_sequence: List[str] = [primary_location]
+    raw_location_sequence: List[str] = [primary_location]
     if loc_fallback_enabled and isinstance(raw_loc_fallbacks, list):
         for _floc in raw_loc_fallbacks:
-            _fs = str(_floc or "").strip()
-            if _fs and _fs not in location_sequence:
-                location_sequence.append(_fs)
+            _fs = str(_floc or "").strip().lower()
+            if _fs and _fs not in raw_location_sequence:
+                raw_location_sequence.append(_fs)
+
+    # 预过滤掉该模型已知不支持的区域（vertexModels.json 声明 + 进程内 30 分钟 404 缓存）；若全部被过滤则保底保留 primary_location
+    location_sequence: List[str] = []
+    skipped_cached_locs: List[str] = []
+    for _cand_loc in raw_location_sequence:
+        if allowed_express_locs is not None and _cand_loc and _cand_loc not in allowed_express_locs:
+            continue
+        if _cand_loc and is_model_location_unsupported(request_obj.model, _cand_loc):
+            skipped_cached_locs.append(_cand_loc)
+            continue
+        location_sequence.append(_cand_loc)
+    if not location_sequence:
+        location_sequence = [primary_location]
+    elif skipped_cached_locs:
+        print(
+            f"⏭️ [区域预过滤] 模型 {mc._strip_known_suffixes(request_obj.model)} 已跳过近期 404 区域："
+            f"{', '.join(skipped_cached_locs)}（剩余：{' → '.join(x or '默认' for x in location_sequence)}）。"
+        )
     location_rotation_active = bool(loc_fallback_enabled and len(location_sequence) > 1 and not disable_retries)
     loc_cycle_idx = 0
     dead_locations: set[str] = set()
@@ -555,13 +626,13 @@ async def execute_unified_completion(
 
     def _current_express_location() -> str:
         if not location_rotation_active:
-            return primary_location
+            return location_sequence[0] if location_sequence else primary_location
         n_locs = len(location_sequence)
         for off in range(n_locs):
             cand_loc = location_sequence[(loc_cycle_idx + off) % n_locs]
             if cand_loc not in dead_locations:
                 return cand_loc
-        return primary_location
+        return location_sequence[0] if location_sequence else primary_location
 
     def _next_live_location_after(cur_idx: int) -> Optional[int]:
         n_locs = len(location_sequence)
@@ -594,12 +665,13 @@ async def execute_unified_completion(
         key_rec: dict,
         target_label: str,
     ) -> Optional[dict]:
-        """当开启整轮自动换区且当前区域对目标模型返回 404 时，本请求内拉黑该区域并切至下一个存活区域。"""
+        """当当前区域对目标模型返回 404/不支持时，记录 30 分钟进程内缓存；开启整轮换区时拉黑并切至下一个存活区域。"""
         nonlocal loc_cycle_idx
-        if not location_rotation_active or not is_location_pin_failure(e_pin):
+        if not is_location_unsupported_error(e_pin):
             return None
-        err_low = str(e_pin).lower()
-        if "404" not in err_low and "not found" not in err_low:
+        if failed_loc:
+            mark_model_location_unsupported(ctx_obj["base_model_name"], failed_loc)
+        if not location_rotation_active:
             return None
         dead_locations.add(failed_loc)
         nxt_idx = _next_live_location_after(loc_cycle_idx)
@@ -612,7 +684,7 @@ async def execute_unified_completion(
         _, pin_msg = extract_upstream_error(e_pin)
         print(
             f"↩️ [自动换区] [{target_label}] 区域 {_loc_label(failed_loc)} 不可用（{pin_msg[:300]}），"
-            f"本次请求已跳过该区域，立即切至 {_loc_label(new_loc)} 重试。"
+            f"已记忆 30 分钟并跳过该区域，立即切至 {_loc_label(new_loc)} 重试。"
         )
         return express_upstream.build_key_call_spec(
             ctx_obj, key_rec, location_override=new_loc

@@ -36,6 +36,9 @@ from synthetic_wrapper import (
 
 
 _THINK_SUFFIX_RE = re.compile(r"-think-(?:minimal|low|medium|high|xhigh|off|none)$")
+_EXPRESS_LOCATION_RE = re.compile(r"^[a-z0-9-]+$")
+_EXPRESS_MULTI_REGIONS = frozenset({"us", "eu"})
+DEFAULT_VERTEX_BASE_URL = "https://aiplatform.googleapis.com/"
 
 
 def _normalize_model_name(model_name: str) -> tuple[str, bool]:
@@ -153,6 +156,25 @@ def _log_resolved_endpoint(client: Any) -> None:
         print(f"⚠️ [上游端点] 读取端点解析结果失败（不影响调用）：{e}")
 
 
+def resolve_express_base_url(location: str) -> Optional[str]:
+    """根据目标部署区域解析 Vertex AI 真实端点域名（Base URL）。
+    - 若环境变量设置了自定义反代 VERTEX_BASE_URL，返回 None（保留用户反代地址，不覆盖）；
+    - 空字符串或 global 返回 None（走 SDK 默认 https://aiplatform.googleapis.com/）；
+    - 多区域 us / eu 返回官方 REP 域名 https://aiplatform.{loc}.rep.googleapis.com/；
+    - 合法单区域（^[a-z0-9-]+$）返回 https://{loc}-aiplatform.googleapis.com/。
+    """
+    if (app_config.VERTEX_BASE_URL or "").strip():
+        return None
+    loc = str(location or "").strip().lower()
+    if not loc or loc == "global":
+        return None
+    if loc in _EXPRESS_MULTI_REGIONS:
+        return f"https://aiplatform.{loc}.rep.googleapis.com/"
+    if _EXPRESS_LOCATION_RE.fullmatch(loc) and not loc.startswith("-") and not loc.endswith("-"):
+        return f"https://{loc}-aiplatform.googleapis.com/"
+    return None
+
+
 def resolve_express_model_path(base_model_name: str, settings: dict,
                                key_project_id: str = "",
                                *,
@@ -161,10 +183,12 @@ def resolve_express_model_path(base_model_name: str, settings: dict,
         return base_model_name
 
     if location_override is not None:
-        location = str(location_override or "").strip()
+        location = str(location_override or "").strip().lower()
     else:
-        location = str(settings.get("express_location", "") or "").strip()
+        location = str(settings.get("express_location", "") or "").strip().lower()
     if not location:
+        return base_model_name
+    if not (_EXPRESS_LOCATION_RE.fullmatch(location) and not location.startswith("-") and not location.endswith("-")):
         return base_model_name
 
     # 严格只使用当前 Key 自身绑定的 Project ID，不借用 Cookie 通道的全局 Project ID（防跨号 403）
@@ -331,9 +355,9 @@ class ExpressSDKUpstream(BaseUpstream):
         express_api_key = key_record["key"]
         base_model_name = ctx["base_model_name"]
         effective_location = (
-            str(location_override or "").strip()
+            str(location_override or "").strip().lower()
             if location_override is not None
-            else str(ctx["inj_settings"].get("express_location", "") or "").strip()
+            else str(ctx["inj_settings"].get("express_location", "") or "").strip().lower()
         )
         model_to_call = resolve_express_model_path(
             base_model_name,
@@ -341,24 +365,37 @@ class ExpressSDKUpstream(BaseUpstream):
             key_project_id=key_record.get("project_id", ""),
             location_override=location_override,
         )
+        is_pinned_path = (model_to_call != base_model_name)
+        resolved_base_url = resolve_express_base_url(effective_location) if is_pinned_path else None
         priority_paygo = should_use_priority_paygo(model_to_call)
         client_to_use = create_express_genai_client(
             api_key=express_api_key,
-            http_options=get_http_options(priority_paygo=priority_paygo),
+            http_options=get_http_options(base_url=resolved_base_url, priority_paygo=priority_paygo),
         )
         _log_resolved_endpoint(client_to_use)
-        if model_to_call != base_model_name:
-            print(f"🌐 [上游端点] Key #{key_record.get('index', 0) + 1} 已钉定 location：{model_to_call}")
+        actual_endpoint = (
+            getattr(getattr(getattr(client_to_use, "_api_client", None), "_http_options", None), "base_url", None)
+            or resolved_base_url
+            or (app_config.VERTEX_BASE_URL or "").strip()
+            or DEFAULT_VERTEX_BASE_URL
+        )
+        if is_pinned_path:
+            print(
+                f"🌐 [上游端点] Key #{key_record.get('index', 0) + 1} 已钉定 location：{model_to_call}"
+                f" | endpoint={actual_endpoint}"
+            )
 
         return {
             "client": client_to_use,
             "model_to_call": model_to_call,
             "effective_location": effective_location,
-            "fallback_model": (base_model_name if model_to_call != base_model_name else None),
+            "base_url": resolved_base_url,
+            "endpoint": actual_endpoint,
+            "fallback_model": (base_model_name if is_pinned_path else None),
             "fallback_client_factory": (
                 lambda: create_express_genai_client(
                     api_key=express_api_key,
-                    http_options=get_http_options(priority_paygo=False),
+                    http_options=get_http_options(base_url=None, priority_paygo=False),
                 )
             ),
         }
