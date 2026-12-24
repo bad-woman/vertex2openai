@@ -24,7 +24,10 @@ web_state.json
 **/*.sqlite3
 README.md
 CHANGES.md
+AGENTS.md
 LICENSE
+scripts
+tests
 docker-compose*.yml
 .idea
 .vscode

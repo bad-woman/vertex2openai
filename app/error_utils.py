@@ -511,12 +511,38 @@ def is_express_auth_or_billing_error(e: Exception, err_code: int) -> bool:
     )
 
 
+_LOCATION_NOT_SUPPORTED_RE = re.compile(
+    r"location\b.{0,80}\b(?:is\s+)?not\s+(?:supported|available)",
+    re.IGNORECASE,
+)
+
+
+def is_location_unsupported_error(err: Any) -> bool:
+    """错误是否表明当前区域不支持目标模型或区域域名无效（可跳过并在进程内短期拉黑该区域）。"""
+    e = str(err).lower()
+    if ("not found" in e or "404" in e) and (
+        "publisher model" in e or "projects/" in e or "locations/" in e
+    ):
+        return True
+    if "invalid hostname" in e:
+        return True
+    if (
+        "unsupported location" in e
+        or "not available in location" in e
+        or "not supported in location" in e
+        or "not supported in region" in e
+        or _LOCATION_NOT_SUPPORTED_RE.search(e)
+    ):
+        return True
+    return False
+
+
 def is_location_pin_failure(err: Any) -> bool:
-    """错误是否像"钉定的 projects/locations 路径不对"（而非模型或网络本身的问题）。"""
+    """错误是否像"钉定的 projects/locations 路径或区域域名不对"（而非模型参数或网络本身的问题）。"""
+    if is_location_unsupported_error(err):
+        return True
     e = str(err).lower()
     if "requires billing" in e or "billing to be enabled" in e:
-        return True
-    if ("not found" in e or "404" in e) and ("publisher model" in e or "projects/" in e):
         return True
     if ("permission_denied" in e or ("permission" in e and "denied" in e) or "403" in e) and "projects/" in e:
         return True

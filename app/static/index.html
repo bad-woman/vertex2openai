@@ -1044,7 +1044,7 @@
                       </select>
                     </div>
                     <div id="h_loc" class="help-drawer">
-                      决定 Express 标准模式请求钉定到哪个区域，优先使用当前选中 Key 自有的 Project ID 拼装完整资源路径；若钉定路径失败会自动回退裸模型名重试一次。
+                      决定 Express 标准模式请求钉定到哪个区域，优先使用当前选中 Key 自有的 Project ID 拼装完整资源路径并切换真实端点域名：<code translate="no">global</code> 走 <code translate="no">aiplatform.googleapis.com</code>（支持 Priority PayGo），<code translate="no">us</code>/<code translate="no">eu</code> 走官方 REP 多区域域名（<code translate="no">aiplatform.{us|eu}.rep.googleapis.com</code>），单区域走 <code translate="no">{region}-aiplatform.googleapis.com</code>；若钉定路径失败会自动回退全局裸模型名重试一次。
                       <div><span class="help-code" translate="no">express_location</span></div>
                     </div>
                   </div>
@@ -1063,7 +1063,7 @@
                       </span>
                     </div>
                     <div id="h_loc_fb" class="help-drawer">
-                      采用「外层按整圈换区 + 内层照旧轮询 Key」策略：第 1 圈所有 Key 均先打主区域以保隐式前缀缓存；仅当一整圈全部遇 429/503 并完成周期退避后，第 2 圈才整体切到备用区域 1，依此类推循环。与多 Key 轮询及 Cookie 跨通道兜底无冲突，且若某个备用区域返回 404 会自动在本请求内跳过。默认关闭。
+                      采用「外层按整圈换区 + 内层照旧轮询 Key」策略：第 1 圈所有 Key 均先打主区域以保隐式前缀缓存；仅当一整圈全部遇 429/503 并完成周期退避后，第 2 圈才整体切到备用区域 1，依此类推循环。切换 <code translate="no">us</code>/<code translate="no">eu</code> 会走官方 REP 多区域域名（<code translate="no">aiplatform.{us|eu}.rep.googleapis.com</code>），单区域会走 <code translate="no">{region}-aiplatform.googleapis.com</code>；与多 Key 轮询及 Cookie 跨通道兜底无冲突，且模型不支持的区域会在首次 404 后自动跳过（30 分钟内不再重复探测）。默认关闭。
                       <div><span class="help-code" translate="no">express_location_fallback_enabled / express_location_fallbacks</span></div>
                     </div>
                     <div id="locFallbackPanel" class="loc-fb-panel is-hidden">

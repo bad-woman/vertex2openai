@@ -21,7 +21,11 @@
           "high",
           "xhigh"
         ],
-        "max_nonstream_output_tokens": 65536
+        "max_nonstream_output_tokens": 65536,
+        "express_locations": [
+          "global",
+          "us"
+        ]
       },
       "models": [
         "gemini-helium"
@@ -37,7 +41,12 @@
           "high",
           "xhigh"
         ],
-        "max_nonstream_output_tokens": 65536
+        "max_nonstream_output_tokens": 65536,
+        "express_locations": [
+          "global",
+          "us",
+          "eu"
+        ]
       },
       "models": [
         "gemini-4-neon",
@@ -98,6 +107,11 @@
     {
       "id": "gemini-image",
       "label": "生图模型",
+      "capabilities": {
+        "express_locations": [
+          "global"
+        ]
+      },
       "models": [
         "gemini-3.1-flash-image",
         "gemini-nano-banana-2.1",
@@ -105,6 +119,78 @@
       ]
     }
   ],
+  "model_capabilities": {
+    "gemini-4-carbon": {
+      "express_locations": [
+        "global",
+        "us",
+        "eu"
+      ]
+    },
+    "gemini-4-argon": {
+      "express_locations": [
+        "global",
+        "us",
+        "eu",
+        "europe-west2",
+        "asia-southeast1"
+      ]
+    },
+    "gemini-3.8-flash": {
+      "express_locations": [
+        "global",
+        "us",
+        "eu",
+        "asia-northeast1",
+        "northamerica-northeast1"
+      ]
+    },
+    "gemini-3.7-flash": {
+      "express_locations": [
+        "global"
+      ]
+    },
+    "gemini-3.6-flash": {
+      "express_locations": [
+        "global"
+      ]
+    },
+    "gemini-3.5-flash": {
+      "express_locations": [
+        "global",
+        "us",
+        "eu",
+        "europe-west2",
+        "europe-west3",
+        "asia-northeast1",
+        "asia-southeast1",
+        "asia-south1",
+        "australia-southeast1",
+        "northamerica-northeast1"
+      ]
+    },
+    "gemini-3.5-flash-lite": {
+      "express_locations": [
+        "global",
+        "asia-south1"
+      ]
+    },
+    "gemini-3.1-pro-preview": {
+      "express_locations": [
+        "global"
+      ]
+    },
+    "gemini-3.1-flash-lite": {
+      "express_locations": [
+        "global"
+      ]
+    },
+    "gemini-3-flash-preview": {
+      "express_locations": [
+        "global"
+      ]
+    }
+  },
   "models": [
     "gemini-helium",
     "gemini-4-neon",

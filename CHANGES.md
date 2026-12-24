@@ -1,3 +1,20 @@
+## 2026-12-24 Vertex AI Express 真换区修复、404 短期记忆缓存与模型 Location 核查规范
+
+### 1. Express 真区域域名路由修复（`app/upstreams/express_sdk.py`）
+- **新增 `resolve_express_base_url(location)`**：按 Vertex AI 三类真实端点域名解析 `base_url`——`global`/空串返回 `None`（走 SDK 默认 `https://aiplatform.googleapis.com/`），多区域 `us`/`eu` 走官方 REP 域名 `https://aiplatform.{us|eu}.rep.googleapis.com/`，合法单区域（`^[a-z0-9-]+$`）走 `https://{region}-aiplatform.googleapis.com/`；当环境变量设置了自定义 `VERTEX_BASE_URL` 反代时始终返回 `None`，保留原反代逻辑。
+- **改造 `ExpressSDKUpstream.build_key_call_spec()`**：仅在 Key 已绑定有效 `project_id` 且拼出完整 `projects/{pid}/locations/{loc}/...` 路径时切换区域 `base_url`（未绑定 `project_id` 退回裸模型名时保持 `base_url=None`）；`fallback_client_factory` 同步重置 `base_url=None` 与 `priority_paygo=False`；钉定日志增加 `endpoint=...` 实命主机打印，便于核对真换区。
+
+### 2. 30 分钟 `(model, location)` 404 短期缓存与区域错误兜底（`app/api_helpers.py`、`app/error_utils.py`）
+- 新增进程内 30 分钟短期记忆缓存 `_UNSUPPORTED_MODEL_LOCATIONS`：任意模型在指定区域触发 404、`400 Invalid hostname` 或 `location ... is not supported` 时自动拉黑 30 分钟；后续请求构建 `location_sequence` 时自动预过滤已知不可用区域（若全部被过滤则保底保留 `primary_location`），避免每个请求重复撞 404。
+- 拆分 `is_location_unsupported_error()` 并接入 `is_location_pin_failure()` 与 `_try_rotate_dead_pin_location()`，兼容 `Invalid hostname` / `location ... is not supported` 自动换区跳过。
+
+### 3. `vertexModels.json` 可选 `express_locations` 声明与核查规范沉淀（`vertexModels.json`、`app/model_loader.py`、`app/model_capabilities.py`、`app/static/index.html`、`AGENTS.md`、`scripts/probe_model_locations.py`）
+- `model_loader` / `model_capabilities` 向后兼容支持分组级与单模型级 `express_locations` 可选字段（未声明时默认不限制，交由运行时 30 分钟 404 缓存兜底）。
+- 写入 2026-12-24 全量实测可用区域：`gemini-4-argon`（`global / us / eu / europe-west2 / asia-southeast1`）、`gemini-4-carbon / 4-neon / 4-hydrogen`（`global / us / eu`）、`gemini-helium`（`global / us`）、`gemini-3.8-flash`（`global / us / eu / asia-northeast1 / northamerica-northeast1`）、`gemini-3.5-flash`（`global / us / eu` + 7 单区）、`gemini-3.5-flash-lite`（`global / asia-south1`）、其余 3.x 与生图模型（`global`）。
+- 微调控制台 `#h_loc` / `#h_loc_fb` 帮助说明；新增 `AGENTS.md` 新模型 Location 必查清单与 `scripts/probe_model_locations.py` 一键探测脚本（已排除出 Docker 构建上下文）。
+
+---
+
 ## 2026-12-21 后端三大核心模块零行为变更纯结构拆分
 
 ### 1. `app/message_processing.py` 拆分（`3,036 → 1,391` 行）

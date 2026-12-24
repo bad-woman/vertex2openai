@@ -70,6 +70,17 @@ def _clean_capabilities_dict(raw: object) -> Dict[str, Any]:
         ars = [str(a).strip() for a in raw["image_aspect_ratios"] if isinstance(a, str) and a.strip()]
         if ars:
             out["image_aspect_ratios"] = ars
+    if isinstance(raw.get("express_locations"), list):
+        locs = []
+        seen_locs = set()
+        for loc in raw["express_locations"]:
+            if isinstance(loc, str) and loc.strip():
+                lv = loc.strip().lower()
+                if lv not in seen_locs:
+                    seen_locs.add(lv)
+                    locs.append(lv)
+        if locs:
+            out["express_locations"] = locs
     if isinstance(raw.get("family"), str) and raw["family"].strip():
         out["family"] = raw["family"].strip().lower()
     return out
