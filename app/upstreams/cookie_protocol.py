@@ -24,12 +24,14 @@ from message_processing import (
     signature_from_extra,
     thought_signature_extra,
     _requires_signature,
+    _is_image_signature_model,
 )
 from signature_store import (
     SignatureRecord,
     SignatureState,
     signature_store,
     image_signature_store,
+    image_lead_text_signature_store,
     text_signature_store,
     SKIP_VALIDATOR_SENTINEL,
 )
@@ -686,8 +688,10 @@ def _ordinary_wire_parts_from_extra(message: Any) -> Optional[list[dict]]:
     return parts
 
 
-def _attach_message_signature(parts: list[dict], message: Any) -> None:
+def _attach_message_signature(parts: list[dict], message: Any, *, prefer_first_text: bool = False) -> None:
     signature, kind = signature_from_extra(message)
+    if kind == "image":
+        return
     encoded = _encode_wire_signature(signature)
     if not encoded:
         return
@@ -695,7 +699,8 @@ def _attach_message_signature(parts: list[dict], message: Any) -> None:
     if kind == "thought":
         target = next((p for p in reversed(parts) if _is_thought_part(p)), None)
     elif kind == "text":
-        target = next((p for p in reversed(parts)
+        seq = parts if prefer_first_text else reversed(parts)
+        target = next((p for p in seq
                        if "text" in p and not _is_thought_part(p)), None)
     if target is None and kind != "signature_only":
         target = parts[-1] if parts else None
@@ -703,6 +708,97 @@ def _attach_message_signature(parts: list[dict], message: Any) -> None:
         target = {"text": ""}
         parts.append(target)
     target["thoughtSignature"] = encoded
+
+
+def _ensure_wire_image_model_turn_signatures(parts: list[dict], model_name: str) -> list[dict]:
+    """Cookie 通道生图模型历史 model 轮次出站终检（仅强校验生图模型调用，不影响文字模型）。"""
+    if not parts:
+        return parts
+
+    def _is_plain_text_wire(p: dict) -> bool:
+        return (
+            not _is_thought_part(p)
+            and "functionCall" not in p
+            and "functionResponse" not in p
+            and "inlineData" not in p
+            and "fileData" not in p
+            and isinstance(p.get("text"), str)
+        )
+
+    has_media = any(
+        ("inlineData" in p or "fileData" in p) and not _is_thought_part(p)
+        for p in parts
+    )
+    if has_media:
+        cleaned = [
+            p for p in parts
+            if not (_is_plain_text_wire(p) and not p.get("thoughtSignature") and not p["text"].strip())
+        ]
+        if cleaned:
+            parts = cleaned
+
+    # 合并首图之前相邻的无签名普通文本 Part，确保首图前最多只有一个干净文本 Part
+    compact: list[dict] = []
+    seen_non_thought_media = False
+    for p in parts:
+        if _is_thought_part(p):
+            compact.append(p)
+            continue
+        if "inlineData" in p or "fileData" in p:
+            seen_non_thought_media = True
+            compact.append(p)
+            continue
+        if (
+            not seen_non_thought_media
+            and _is_plain_text_wire(p)
+            and compact
+            and _is_plain_text_wire(compact[-1])
+            and not compact[-1].get("thoughtSignature")
+            and not p.get("thoughtSignature")
+        ):
+            compact[-1] = dict(compact[-1], text=compact[-1]["text"] + p["text"])
+            continue
+        compact.append(p)
+    parts = compact
+
+    first_image_bytes: Optional[bytes] = None
+    first_non_thought_idx: Optional[int] = None
+    for idx, p in enumerate(parts):
+        if _is_thought_part(p):
+            continue
+        if first_non_thought_idx is None:
+            first_non_thought_idx = idx
+        if "inlineData" in p:
+            raw_b = b""
+            try:
+                raw_b = base64.b64decode(p["inlineData"].get("data", ""))
+            except Exception:
+                raw_b = b""
+            if first_image_bytes is None and raw_b:
+                first_image_bytes = raw_b
+            if not p.get("thoughtSignature"):
+                resolved_sig = image_signature_store.get(raw_b) if raw_b else None
+                if not resolved_sig:
+                    resolved_sig = SKIP_VALIDATOR_SENTINEL
+                p["thoughtSignature"] = _encode_wire_signature(resolved_sig)
+        elif "fileData" in p:
+            if not p.get("thoughtSignature"):
+                p["thoughtSignature"] = _encode_wire_signature(SKIP_VALIDATOR_SENTINEL)
+
+    if first_non_thought_idx is not None:
+        first_p = parts[first_non_thought_idx]
+        if _is_plain_text_wire(first_p) and not first_p.get("thoughtSignature"):
+            resolved_txt_sig = image_lead_text_signature_store.get(
+                model_name, first_p["text"], first_image_bytes=first_image_bytes
+            )
+            if not resolved_txt_sig:
+                resolved_txt_sig = SKIP_VALIDATOR_SENTINEL
+                print("⚠️ [生图历史] Cookie 通道历史回复中的首段文本思考签名未在缓存命中，已自动补全官方跳过校验哨兵。")
+            else:
+                print("✅ [生图历史] Cookie 通道已成功从缓存恢复历史生图首段文本的真实思考签名。")
+            first_p["thoughtSignature"] = _encode_wire_signature(resolved_txt_sig)
+
+    return parts
 
 
 def _is_standalone_wire_model_turn(messages: list, idx: int) -> bool:
@@ -767,6 +863,7 @@ def _convert_messages_to_contents(
     if native_tools:
         messages = sanitize_orphan_tool_turns(messages or [])
     require_sig = _requires_signature(model_name)
+    is_image_sig_model = _is_image_signature_model(model_name)
     tool_sig_fallback_cnt = [0]
     call_names = {}
     for message in messages or []:
@@ -899,9 +996,13 @@ def _convert_messages_to_contents(
             if not has_any_sig:
                 parts = [p for p in parts if not _is_thought_part(p)]
         if parts is None:
-            parts = openai_content_to_wire_parts(content, for_model_role=is_model_turn)
+            parts = openai_content_to_wire_parts(
+                content,
+                for_model_role=is_model_turn,
+                strip_safety_html=(is_model_turn and is_image_sig_model),
+            )
             if is_model_turn:
-                _attach_message_signature(parts, msg)
+                _attach_message_signature(parts, msg, prefer_first_text=is_image_sig_model)
                 if (
                     allow_text_sig_cache
                     and require_sig
@@ -926,7 +1027,7 @@ def _convert_messages_to_contents(
                             else:
                                 parts.append({"text": "", "thoughtSignature": encoded_c})
         if parts:
-            if is_model_turn:
+            if is_model_turn and not is_image_sig_model:
                 for p in parts:
                     if "inlineData" in p and "thoughtSignature" not in p:
                         b64_str = p["inlineData"].get("data", "")
@@ -951,13 +1052,18 @@ def _convert_messages_to_contents(
             if previous_fr != current_fr or previous_has_fc:
                 merged.append(c)
                 continue
-            if merged[-1]["role"] == "model":
+            if merged[-1]["role"] == "model" and not is_image_sig_model:
                 merged[-1]["parts"] = _strip_midturn_wire_text_signatures(merged[-1]["parts"])
             if merged[-1]["parts"] and not (previous_fr and current_fr):
                 merged[-1]["parts"].append({"text": "\n\n"})
             merged[-1]["parts"].extend(c["parts"])
         else:
             merged.append(c)
+
+    if is_image_sig_model:
+        for _mc in merged:
+            if _mc.get("role") == "model":
+                _mc["parts"] = _ensure_wire_image_model_turn_signatures(_mc.get("parts") or [], model_name)
 
     if tool_sig_fallback_cnt[0] > 0:
         print(f"ℹ️ [工具历史] 已为历史记录中 {tool_sig_fallback_cnt[0]} 处旧工具调用自动补全官方免校验哨兵（请求不受影响）。")
@@ -1305,31 +1411,34 @@ def _extract_from_results(obj: dict):
                         })
                         continue
 
-                if part.get("thoughtSignature"):
-                    yield ("thought_signature", {
-                        "value": part["thoughtSignature"],
-                        "part_kind": "thought" if _is_thought_part(part) else ("text" if text else "signature_only"),
-                    })
-
                 inline_data = part.get("inlineData")
                 if inline_data:
                     mime_type = inline_data.get("mimeType", "")
                     b64 = inline_data.get("data", "")
                     if mime_type and b64:
                         image_md = f"![Generated Image](data:{mime_type};base64,{b64})"
-                        sig = part.get("thoughtSignature") or cand_sig
+                        is_th_img = _is_thought_part(part)
+                        sig = None if is_th_img else (part.get("thoughtSignature") or cand_sig)
                         try:
                             raw_img_b = base64.b64decode(b64)
-                            if sig:
+                            if sig and not is_th_img:
                                 image_signature_store.put(raw_img_b, sig)
                         except Exception:
                             raw_img_b = b""
                         yield ("image", {
                             "markdown": image_md,
-                            "raw_bytes": raw_img_b,
+                            "raw_bytes": b"" if is_th_img else raw_img_b,
                             "mime_type": mime_type,
                             "b64": b64,
+                            "is_thought": is_th_img,
                         })
+                    continue
+
+                if part.get("thoughtSignature"):
+                    yield ("thought_signature", {
+                        "value": part["thoughtSignature"],
+                        "part_kind": "thought" if _is_thought_part(part) else ("text" if text else "signature_only"),
+                    })
 
             finish_reason = candidate.get("finishReason")
             if finish_reason and not str(finish_reason).upper().endswith("UNSPECIFIED"):

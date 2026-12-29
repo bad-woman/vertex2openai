@@ -80,13 +80,108 @@ def optimize_image_bytes(image_data: bytes, original_mime: str, max_size_bytes: 
         return image_data, original_mime
 
 
+_MARKDOWN_DATA_IMAGE_RE = re.compile(
+    r"!\[[^\]]*\]\(data:(image/[a-zA-Z0-9+.-]+);base64,([a-zA-Z0-9+/=]+)\)"
+)
+
+_GATEWAY_SAFETY_RATINGS_HTML_RE = re.compile(
+    r"<style>\.cb\{[^<]*\}</style><details class='cb'>.*?--- Safety Ratings ---.*?</details>",
+    re.DOTALL,
+)
+
+
+def strip_gateway_safety_ratings_html(text: str) -> str:
+    """剥离网关自身在回复末尾附加的安全评分 HTML 卡片（仅用于生图历史还原，避免被误当成模型正文 Part）。"""
+    if not text or "<details class='cb'>" not in text or "--- Safety Ratings ---" not in text:
+        return text
+    return _GATEWAY_SAFETY_RATINGS_HTML_RE.sub("", text)
+
+
+def _decode_markdown_image_part(
+    mime_type: str, b64_data: str, for_model_role: bool = False
+) -> Optional[types.Part]:
+    if not mime_type.startswith("image/"):
+        return None
+    raw_bytes = base64.b64decode(b64_data)
+    if for_model_role:
+        # 模型历史轮次中的图片：若命中原始思考签名，严禁有损压缩篡改字节，保证加密签名与原图 100% 匹配
+        sig = image_signature_store.get(raw_bytes)
+        if sig:
+            part = types.Part.from_bytes(data=raw_bytes, mime_type=mime_type)
+            try:
+                part = part.model_copy(update={"thought_signature": sig})
+            except Exception:
+                setattr(part, "thought_signature", sig)
+            return part
+        opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_type)
+        sig = image_signature_store.get(opt_bytes)
+        part = types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime)
+        if sig:
+            try:
+                part = part.model_copy(update={"thought_signature": sig})
+            except Exception:
+                setattr(part, "thought_signature", sig)
+        return part
+    # user 角色上传的图片：正常执行大图压缩，且绝不附加模型专属的 thought_signature
+    opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_type)
+    return types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime)
+
+
+def _split_markdown_text_and_images_to_parts(
+    text: str,
+    for_model_role: bool = False,
+    *,
+    strip_safety_html: bool = False,
+) -> List[types.Part]:
+    """按原文出现顺序将含 Markdown Base64 图片的字符串拆分为交错的 Gemini Parts。
+
+    - 若文本中不含 Markdown Base64 图片，完全保持原文本不裁剪，对纯文本对话零行为变更；
+    - 若文本中包含 Markdown Base64 图片，严格保留「先文后图 / 先图后文 / 多图交错」的原始顺序，
+      杜绝把图后说明文字提前到 parts[0] 触发上游生图模型 400（Text part is missing a thought_signature）。
+    """
+    if not text:
+        return []
+    if strip_safety_html:
+        text = strip_gateway_safety_ratings_html(text)
+        if not text:
+            return []
+    matches = list(_MARKDOWN_DATA_IMAGE_RE.finditer(text))
+    if not matches:
+        return [types.Part.from_text(text=text)]
+
+    ordered: List[types.Part] = []
+    cursor = 0
+    for match in matches:
+        start, end = match.span()
+        before = text[cursor:start]
+        if before:
+            before_clean = re.sub(r"[ \t]+", " ", before).strip()
+            if before_clean:
+                ordered.append(types.Part.from_text(text=before_clean))
+        try:
+            img_part = _decode_markdown_image_part(
+                match.group(1), match.group(2), for_model_role=for_model_role
+            )
+            if img_part is not None:
+                ordered.append(img_part)
+        except Exception as e:
+            print(f"⚠️ [图片处理] 提取 Markdown 图片失败，已跳过该图片：{e}")
+        cursor = end
+
+    tail = text[cursor:]
+    if tail:
+        tail_clean = re.sub(r"[ \t]+", " ", tail).strip()
+        if tail_clean:
+            ordered.append(types.Part.from_text(text=tail_clean))
+    return ordered
+
+
 def _extract_markdown_images_to_parts(
     text: str, for_model_role: bool = False
 ) -> Tuple[List[types.Part], str]:
     parts = []
     remaining_text = text
-    pattern = r"!\[[^\]]*\]\(data:(image/[a-zA-Z0-9+.-]+);base64,([a-zA-Z0-9+/=]+)\)"
-    matches = list(re.finditer(pattern, text))
+    matches = list(_MARKDOWN_DATA_IMAGE_RE.finditer(text))
 
     if matches:
         for match in reversed(matches):
@@ -95,30 +190,11 @@ def _extract_markdown_images_to_parts(
             if not mime_type.startswith("image/"):
                 continue
             try:
-                raw_bytes = base64.b64decode(b64_data)
-                if for_model_role:
-                    # 模型历史轮次中的图片：若命中原始思考签名，严禁有损压缩篡改字节，保证加密签名与原图 100% 匹配
-                    sig = image_signature_store.get(raw_bytes)
-                    if sig:
-                        part = types.Part.from_bytes(data=raw_bytes, mime_type=mime_type)
-                        try:
-                            part = part.model_copy(update={"thought_signature": sig})
-                        except Exception:
-                            setattr(part, "thought_signature", sig)
-                    else:
-                        opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_type)
-                        sig = image_signature_store.get(opt_bytes)
-                        part = types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime)
-                        if sig:
-                            try:
-                                part = part.model_copy(update={"thought_signature": sig})
-                            except Exception:
-                                setattr(part, "thought_signature", sig)
-                else:
-                    # user 角色上传的图片：正常执行大图压缩，且绝不附加模型专属的 thought_signature
-                    opt_bytes, opt_mime = optimize_image_bytes(raw_bytes, mime_type)
-                    part = types.Part.from_bytes(data=opt_bytes, mime_type=opt_mime)
-                parts.append(part)
+                part = _decode_markdown_image_part(
+                    mime_type, b64_data, for_model_role=for_model_role
+                )
+                if part is not None:
+                    parts.append(part)
                 start, end = match.span()
                 remaining_text = remaining_text[:start] + remaining_text[end:]
             except Exception as e:
@@ -465,7 +541,12 @@ def _wire_image_part(raw_bytes: bytes, mime_type: str, for_model_role: bool = Fa
     }
 
 
-def openai_content_to_wire_parts(content: Any, for_model_role: bool = False) -> List[Dict[str, Any]]:
+def openai_content_to_wire_parts(
+    content: Any,
+    for_model_role: bool = False,
+    *,
+    strip_safety_html: bool = False,
+) -> List[Dict[str, Any]]:
     parts: List[Dict[str, Any]] = []
     if content is None:
         return parts
@@ -473,21 +554,27 @@ def openai_content_to_wire_parts(content: Any, for_model_role: bool = False) -> 
     def _add_text_with_inline_images(text: str):
         if not text:
             return
-        img_parts, clean_text = _extract_markdown_images_to_parts(text, for_model_role=for_model_role)
-        if clean_text:
-            parts.append({"text": clean_text})
-        for ip in img_parts:
-            blob = getattr(ip, "inline_data", None)
+        ordered_parts = _split_markdown_text_and_images_to_parts(
+            text,
+            for_model_role=for_model_role,
+            strip_safety_html=strip_safety_html,
+        )
+        for op in ordered_parts:
+            blob = getattr(op, "inline_data", None)
             if blob is not None and getattr(blob, "data", None):
                 data = blob.data
                 if isinstance(data, bytes):
                     data = base64.b64encode(data).decode("utf-8")
                 wire_part = {"inlineData": {"mimeType": getattr(blob, "mime_type", "image/jpeg"),
                                             "data": data}}
-                sig = getattr(ip, "thought_signature", None) if for_model_role else None
+                sig = getattr(op, "thought_signature", None) if for_model_role else None
                 if sig:
                     wire_part["thoughtSignature"] = base64.b64encode(sig).decode("ascii") if isinstance(sig, bytes) else str(sig)
                 parts.append(wire_part)
+            else:
+                txt_val = getattr(op, "text", None)
+                if txt_val:
+                    parts.append({"text": txt_val})
 
     if isinstance(content, str):
         _add_text_with_inline_images(content)

@@ -327,3 +327,139 @@ class TextSignatureStore:
 
 text_signature_store = TextSignatureStore()
 
+
+class ImageLeadTextSignatureStore:
+    """线程安全的生图轮次前置文本思考签名 TTL/LRU 缓存。
+
+    专用于生图模型（如 Nano Banana / Gemini 3+ Image）：Google 强校验历史 model 轮次中
+    排在图片之前的第一个非思考文本 Part（或生图对话中的纯文本轮次）必须携带 thought_signature。
+    完全独立于普通文字模型的 TextSignatureStore，不改变任何文本模型签名缓存语义：
+    - 优先按 (规范化模型名, 首图 SHA-256, 前置文本 SHA-256) 精确绑定，支持任意长度短句且零碰撞；
+    - 同步写入 (规范化模型名, "", 前置文本 SHA-256) 作为纯文本轮次或客户端重编码图片时的二级索引。
+    """
+
+    def __init__(self, ttl_seconds: int = DEFAULT_TTL_SECONDS,
+                 max_entries: int = DEFAULT_MAX_ENTRIES):
+        self._ttl = ttl_seconds
+        self._max = max_entries
+        self._lock = threading.Lock()
+        self._data: "OrderedDict[str, tuple[float, bytes]]" = OrderedDict()
+
+    @staticmethod
+    def _sha256(data: Union[bytes, str]) -> str:
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        return hashlib.sha256(data).hexdigest()
+
+    @classmethod
+    def _make_key(
+        cls,
+        model_name: str,
+        text: str,
+        image_data: Optional[Union[bytes, str]] = None,
+    ) -> Optional[str]:
+        norm_model = _normalize_model_key(model_name)
+        norm_text = (text or "").strip()
+        if not norm_model or not norm_text:
+            return None
+        img_hash = cls._sha256(image_data) if image_data else ""
+        txt_hash = cls._sha256(norm_text)
+        return f"{norm_model}\0{img_hash}\0{txt_hash}"
+
+    @staticmethod
+    def _to_sig_bytes(signature: Optional[Union[bytes, str]]) -> Optional[bytes]:
+        if not signature:
+            return None
+        if isinstance(signature, str):
+            try:
+                return base64.b64decode(signature, validate=True)
+            except Exception:
+                return signature.encode("utf-8")
+        return signature
+
+    def put(
+        self,
+        model_name: str,
+        text: str,
+        signature: Optional[Union[bytes, str]],
+        *,
+        image_data: Optional[Union[bytes, str]] = None,
+        alt_image_data: Optional[Union[bytes, str]] = None,
+    ) -> None:
+        sig_bytes = self._to_sig_bytes(signature)
+        if not sig_bytes:
+            return
+        keys = []
+        if image_data:
+            k_img = self._make_key(model_name, text, image_data)
+            if k_img:
+                keys.append(k_img)
+        if alt_image_data and alt_image_data != image_data:
+            k_alt = self._make_key(model_name, text, alt_image_data)
+            if k_alt:
+                keys.append(k_alt)
+        k_plain = self._make_key(model_name, text, None)
+        if k_plain:
+            keys.append(k_plain)
+        if not keys:
+            return
+        now = time.time()
+        with self._lock:
+            for k in keys:
+                self._data[k] = (now, sig_bytes)
+                self._data.move_to_end(k)
+            self._evict(now)
+
+    def get(
+        self,
+        model_name: str,
+        text: str,
+        *,
+        first_image_bytes: Optional[Union[bytes, str]] = None,
+    ) -> Optional[bytes]:
+        candidates = []
+        if first_image_bytes:
+            k_img = self._make_key(model_name, text, first_image_bytes)
+            if k_img:
+                candidates.append(k_img)
+        k_plain = self._make_key(model_name, text, None)
+        if k_plain:
+            candidates.append(k_plain)
+        if not candidates:
+            return None
+        now = time.time()
+        with self._lock:
+            for k in candidates:
+                item = self._data.get(k)
+                if item is None:
+                    continue
+                ts, sig_bytes = item
+                if now - ts > self._ttl:
+                    self._data.pop(k, None)
+                    continue
+                self._data.move_to_end(k)
+                return sig_bytes
+            return None
+
+    def _evict(self, now: float) -> None:
+        while self._data:
+            oldest_key = next(iter(self._data))
+            ts, _ = self._data[oldest_key]
+            if now - ts > self._ttl:
+                self._data.pop(oldest_key, None)
+                continue
+            break
+        while len(self._data) > self._max:
+            self._data.popitem(last=False)
+
+    def stats(self) -> dict:
+        with self._lock:
+            return {"entries": len(self._data), "ttl_seconds": self._ttl, "max_entries": self._max}
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+image_lead_text_signature_store = ImageLeadTextSignatureStore()
+

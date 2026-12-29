@@ -11,6 +11,7 @@ from runtime_state import app_state
 from signature_store import (
     signature_store,
     image_signature_store,
+    image_lead_text_signature_store,
     text_signature_store,
     SKIP_VALIDATOR_SENTINEL,
     SignatureRecord,
@@ -31,6 +32,8 @@ from media_utils import (
     _MIME_BY_EXT,
     _AUDIO_MIME_BY_FORMAT,
     optimize_image_bytes,
+    strip_gateway_safety_ratings_html,
+    _split_markdown_text_and_images_to_parts,
     _extract_markdown_images_to_parts,
     _infer_mime_type,
     _decode_data_uri_or_b64,
@@ -258,6 +261,142 @@ def _requires_signature(model_name: str) -> bool:
         return prof.get("family") in ("g3", "g4")
     except Exception:
         return False
+
+
+def _is_image_signature_model(model_name: str) -> bool:
+    """判断是否为强校验生图模型（如 Nano Banana / Gemini 3+ Image），与普通文字模型彻底隔离。"""
+    if not model_name:
+        return False
+    try:
+        prof = mc.get_profile(model_name)
+        return bool(prof.get("is_image") and prof.get("thinking_kind") is not None)
+    except Exception:
+        return False
+
+
+def _set_part_thought_signature(part: Any, sig: bytes) -> Any:
+    try:
+        return part.model_copy(update={"thought_signature": sig})
+    except Exception:
+        try:
+            setattr(part, "thought_signature", sig)
+        except Exception:
+            pass
+        return part
+
+
+def _ensure_image_model_turn_signatures(parts: List[Any], model_name: str) -> List[Any]:
+    """生图模型多轮对话历史 model 轮次出站终检（仅对强校验生图模型调用，不影响任何文字模型）：
+    对照 Google 官方 Image Generation Thought Signatures 规范：
+    1. 清除夹杂在图片旁、无签名的纯空白文本 Part（防止客户端空文本块占位 part position 1 触发 400）；
+    2. 非思考图片 Part（inline_data / file_data）缺签名 → 查 image_signature_store，未命中补官方免校验哨兵；
+    3. 首个非思考 Part 若为 text 且缺签名 → 优先按 (model, 首图, 文本) 查 image_lead_text_signature_store，
+       次查纯文本索引，均未命中则补官方免校验哨兵（skip_thought_signature_validator）；
+    4. 图片之后的跟随文本 Part 不强制加签（严格遵循官方规则）。
+    """
+    if not parts:
+        return parts
+
+    has_media = any(
+        (getattr(p, "inline_data", None) is not None or getattr(p, "file_data", None) is not None)
+        and getattr(p, "thought", None) is not True
+        for p in parts
+    )
+    if has_media:
+        cleaned: List[Any] = []
+        for p in parts:
+            is_blank_text = (
+                getattr(p, "thought", None) is not True
+                and getattr(p, "function_call", None) is None
+                and getattr(p, "function_response", None) is None
+                and getattr(p, "inline_data", None) is None
+                and getattr(p, "file_data", None) is None
+                and getattr(p, "thought_signature", None) is None
+                and isinstance(getattr(p, "text", None), str)
+                and not getattr(p, "text", "").strip()
+            )
+            if is_blank_text:
+                continue
+            cleaned.append(p)
+        if cleaned:
+            parts = cleaned
+
+    # 合并在首个非思考媒体前相邻的多个无签名普通文本 Part（如客户端分段文本列表或两条连续 model 消息合并），
+    # 保证首图之前最多只有一个干净文本 Part，避免后续文本 Part 在上游触发无签名 400。
+    def _is_plain_text_part(p: Any) -> bool:
+        return (
+            getattr(p, "thought", None) is not True
+            and getattr(p, "function_call", None) is None
+            and getattr(p, "function_response", None) is None
+            and getattr(p, "inline_data", None) is None
+            and getattr(p, "file_data", None) is None
+            and getattr(p, "text", None) is not None
+        )
+
+    compact_parts: List[Any] = []
+    seen_non_thought_media = False
+    for p in parts:
+        if getattr(p, "thought", None) is True:
+            compact_parts.append(p)
+            continue
+        if getattr(p, "inline_data", None) is not None or getattr(p, "file_data", None) is not None:
+            seen_non_thought_media = True
+            compact_parts.append(p)
+            continue
+        if (
+            not seen_non_thought_media
+            and _is_plain_text_part(p)
+            and compact_parts
+            and _is_plain_text_part(compact_parts[-1])
+            and getattr(compact_parts[-1], "thought_signature", None) is None
+            and getattr(p, "thought_signature", None) is None
+        ):
+            prev_t = str(getattr(compact_parts[-1], "text", "") or "")
+            cur_t = str(getattr(p, "text", "") or "")
+            compact_parts[-1] = types.Part.from_text(text=prev_t + cur_t)
+            continue
+        compact_parts.append(p)
+    parts = compact_parts
+
+    first_image_bytes: Optional[bytes] = None
+    first_non_thought_idx: Optional[int] = None
+    for idx, p in enumerate(parts):
+        if getattr(p, "thought", None) is True:
+            continue
+        if first_non_thought_idx is None:
+            first_non_thought_idx = idx
+        inline = getattr(p, "inline_data", None)
+        if inline is not None and getattr(inline, "data", None):
+            if first_image_bytes is None:
+                first_image_bytes = inline.data
+            if not getattr(p, "thought_signature", None):
+                resolved_sig = image_signature_store.get(inline.data)
+                if not resolved_sig:
+                    resolved_sig = SKIP_VALIDATOR_SENTINEL
+                    print("⚠️ [生图历史] 历史回复中的图片思考签名未在缓存命中，已自动补全官方跳过校验哨兵。")
+                else:
+                    print("✅ [生图历史] 已成功从缓存恢复历史生图的完整思考签名。")
+                parts[idx] = _set_part_thought_signature(p, resolved_sig)
+        elif getattr(p, "file_data", None) is not None:
+            if not getattr(p, "thought_signature", None):
+                parts[idx] = _set_part_thought_signature(p, SKIP_VALIDATOR_SENTINEL)
+                print("⚠️ [生图历史] 历史回复中的外部图片 URI 思考签名缺失，已自动补全官方跳过校验哨兵。")
+
+    if first_non_thought_idx is not None:
+        first_p = parts[first_non_thought_idx]
+        if _is_plain_text_part(first_p) and not getattr(first_p, "thought_signature", None):
+            lead_txt = str(getattr(first_p, "text", "") or "")
+            resolved_txt_sig = image_lead_text_signature_store.get(
+                model_name, lead_txt, first_image_bytes=first_image_bytes
+            )
+            if not resolved_txt_sig:
+                resolved_txt_sig = SKIP_VALIDATOR_SENTINEL
+                print("⚠️ [生图历史] 历史回复中的首段文本思考签名未在缓存命中，已自动补全官方跳过校验哨兵。")
+            else:
+                print("✅ [生图历史] 已成功从缓存恢复历史生图首段文本的真实思考签名。")
+            parts[first_non_thought_idx] = _set_part_thought_signature(first_p, resolved_txt_sig)
+
+    return parts
 
 
 def _extract_tool_response_payload(
@@ -571,6 +710,7 @@ def create_gemini_prompt(
     print("🔄 [消息转换] 正在将 OpenAI 格式消息转换为 Gemini contents。")
     messages = sanitize_orphan_tool_turns(messages)
     require_sig = _requires_signature(model_name)
+    is_image_sig_model = _is_image_signature_model(model_name)
     raw_gemini_messages = []
     tool_sig_fallback_cnt = [0]
     tool_name_by_id = {}
@@ -804,12 +944,13 @@ def create_gemini_prompt(
                 parts.append(types.Part(text=reasoning, thought=True))
 
             if exact_ordinary_parts is None and isinstance(message.content, str):
-                image_parts, clean_text = _extract_markdown_images_to_parts(
-                    message.content, for_model_role=is_model_turn
+                parts.extend(
+                    _split_markdown_text_and_images_to_parts(
+                        message.content,
+                        for_model_role=is_model_turn,
+                        strip_safety_html=(is_model_turn and is_image_sig_model),
+                    )
                 )
-                if clean_text:
-                    parts.append(types.Part.from_text(text=clean_text))
-                parts.extend(image_parts)
 
             elif exact_ordinary_parts is None and isinstance(message.content, list):
                 for part_item in message.content:
@@ -822,12 +963,13 @@ def create_gemini_prompt(
 
                     if part_item.get("type") == "text":
                         text_content = part_item.get("text", "\n")
-                        image_parts, clean_text = _extract_markdown_images_to_parts(
-                            text_content, for_model_role=is_model_turn
+                        parts.extend(
+                            _split_markdown_text_and_images_to_parts(
+                                text_content,
+                                for_model_role=is_model_turn,
+                                strip_safety_html=(is_model_turn and is_image_sig_model),
+                            )
                         )
-                        if clean_text:
-                            parts.append(types.Part.from_text(text=clean_text))
-                        parts.extend(image_parts)
 
                     elif part_item.get("type") == "image_url":
                         img_url_data = part_item.get("image_url") or {}
@@ -911,12 +1053,13 @@ def create_gemini_prompt(
                     message_sig = cached_sig
                     signature_kind = cached_kind or "text"
 
-            if message_sig and exact_ordinary_parts is None:
+            if message_sig and exact_ordinary_parts is None and signature_kind != "image":
                 target = None
                 if signature_kind == "thought":
                     target = next((p for p in reversed(parts) if getattr(p, "thought", None)), None)
                 elif signature_kind == "text":
-                    target = next((p for p in reversed(parts)
+                    _text_search_seq = parts if is_image_sig_model else reversed(parts)
+                    target = next((p for p in _text_search_seq
                                    if getattr(p, "text", None) is not None and not getattr(p, "thought", None)), None)
                 if target is None and signature_kind != "signature_only":
                     target = parts[-1] if parts else None
@@ -928,7 +1071,7 @@ def create_gemini_prompt(
         if not parts:
             continue
 
-        if current_gemini_role == "model":
+        if current_gemini_role == "model" and not is_image_sig_model:
             for p_idx, p in enumerate(parts):
                 inline = getattr(p, "inline_data", None)
                 if inline is not None and getattr(inline, "data", None):
@@ -980,13 +1123,18 @@ def create_gemini_prompt(
             if previous_is_results != current_is_results or _has_function_call(previous):
                 merged_messages.append(msg)
                 continue
-            if previous.role == "model":
+            if previous.role == "model" and not is_image_sig_model:
                 previous.parts[:] = _strip_midturn_text_signatures(previous.parts)
             if previous.parts and _is_text_only(previous) and _is_text_only(msg):
                 previous.parts.append(types.Part.from_text(text="\n\n"))
             previous.parts.extend(msg.parts)
         else:
             merged_messages.append(msg)
+
+    if is_image_sig_model:
+        for _merged_msg in merged_messages:
+            if _merged_msg.role == "model":
+                _merged_msg.parts[:] = _ensure_image_model_turn_signatures(_merged_msg.parts, model_name)
 
     if not merged_messages:
         merged_messages.append(types.Content(role="user", parts=[types.Part.from_text(text="继续")]))
@@ -1074,6 +1222,8 @@ def parse_gemini_response_for_reasoning_and_content(gemini_response_candidate: A
             if hasattr(part_item, "function_call") and part_item.function_call is not None:
                 continue
 
+            part_is_thought = hasattr(part_item, "thought") and part_item.thought is True
+
             part_text = ""
             if hasattr(part_item, "text") and part_item.text is not None:
                 part_text = str(part_item.text)
@@ -1082,17 +1232,16 @@ def parse_gemini_response_for_reasoning_and_content(gemini_response_candidate: A
                 if hasattr(inline_data, "data") and hasattr(inline_data, "mime_type"):
                     image_bytes = inline_data.data
                     mime_type = inline_data.mime_type
-                    sig = getattr(part_item, "thought_signature", None) or getattr(gemini_response_candidate, "thought_signature", None)
-                    if sig and image_bytes:
-                        image_signature_store.put(image_bytes, sig)
+                    if not part_is_thought:
+                        sig = getattr(part_item, "thought_signature", None) or getattr(gemini_response_candidate, "thought_signature", None)
+                        if sig and image_bytes:
+                            image_signature_store.put(image_bytes, sig)
                     part_text = _convert_image_to_markdown(image_bytes, mime_type)
             elif hasattr(part_item, "file_data") and part_item.file_data is not None:
                 file_data = part_item.file_data
                 if hasattr(file_data, "file_uri"):
                     file_uri = file_data.file_uri
                     part_text = f"![Image]({file_uri})"
-
-            part_is_thought = hasattr(part_item, "thought") and part_item.thought is True
 
             if part_is_thought:
                 reasoning_text_parts.append(part_text)
@@ -1201,8 +1350,27 @@ def process_gemini_response_to_openai_dict(
             order_descriptors = []
             message_signature = None
             message_signature_kind = None
+            is_image_response_model = _is_image_signature_model(request_model_str)
+            img_lead_text_chunks: List[str] = []
+            img_lead_text_sig: Optional[bytes] = None
+            seen_non_thought_media = False
+            first_resp_image_bytes: Optional[bytes] = None
+            first_resp_image_opt_bytes: Optional[bytes] = None
             turn_any_sig: Optional[bytes] = next(
                 (_signature_bytes(p_s, getattr(p_s, "function_call", None)) for p_s in parts_in_order if _signature_bytes(p_s, getattr(p_s, "function_call", None))),
+                None,
+            )
+            trailing_sig_only: Optional[bytes] = next(
+                (
+                    _signature_bytes(p_c)
+                    for p_c in reversed(parts_in_order)
+                    if getattr(p_c, "function_call", None) is None
+                    and getattr(p_c, "inline_data", None) is None
+                    and getattr(p_c, "file_data", None) is None
+                    and getattr(p_c, "thought", None) is not True
+                    and (getattr(p_c, "text", None) in (None, ""))
+                    and _signature_bytes(p_c)
+                ),
                 None,
             )
             for part in parts_in_order:
@@ -1258,26 +1426,44 @@ def process_gemini_response_to_openai_dict(
                     continue
 
                 text_value = getattr(part, "text", None)
+                is_media_part = False
                 if text_value is None and getattr(part, "inline_data", None) is not None:
+                    is_media_part = True
                     inline = part.inline_data
                     text_value = _convert_image_to_markdown(inline.data, inline.mime_type)
-                    if getattr(inline, "data", None):
-                        img_sig = sig or getattr(candidate, "thought_signature", None) or next(
-                            (_signature_bytes(p_c) for p_c in parts_in_order if _signature_bytes(p_c)), None
-                        )
-                        if img_sig:
-                            image_signature_store.put(inline.data, img_sig)
-                            try:
-                                opt_b, _ = optimize_image_bytes(inline.data, inline.mime_type)
-                                if opt_b != inline.data:
-                                    image_signature_store.put(opt_b, img_sig)
-                            except Exception:
-                                pass
+                    if not is_thought:
+                        seen_non_thought_media = True
+                        if getattr(inline, "data", None):
+                            img_sig = sig or getattr(candidate, "thought_signature", None) or trailing_sig_only
+                            opt_b = None
+                            if img_sig:
+                                image_signature_store.put(inline.data, img_sig)
+                                try:
+                                    opt_b, _ = optimize_image_bytes(inline.data, inline.mime_type)
+                                    if opt_b != inline.data:
+                                        image_signature_store.put(opt_b, img_sig)
+                                except Exception:
+                                    opt_b = None
+                            if first_resp_image_bytes is None:
+                                first_resp_image_bytes = inline.data
+                                first_resp_image_opt_bytes = opt_b
                 elif text_value is None and getattr(part, "file_data", None) is not None:
+                    is_media_part = True
+                    if not is_thought:
+                        seen_non_thought_media = True
                     text_value = f"![Image]({part.file_data.file_uri})"
                 text_value = "" if text_value is None else str(text_value)
+
+                if is_image_response_model and not is_thought and not is_media_part and not seen_non_thought_media:
+                    if text_value:
+                        img_lead_text_chunks.append(text_value)
+                    if sig and img_lead_text_sig is None:
+                        img_lead_text_sig = sig
+
                 if is_thought:
                     ordinary_kind = "thought"
+                elif is_media_part:
+                    ordinary_kind = "image"
                 elif text_value == "" and sig:
                     ordinary_kind = "signature_only"
                 else:
@@ -1286,8 +1472,11 @@ def process_gemini_response_to_openai_dict(
                 ordinary_metadata.append(ordinary_part_metadata(ordinary_kind, text_value, sig))
                 order_descriptors.append({"type": "ordinary", "index": ordinary_index})
                 if sig:
-                    message_signature = sig
-                    message_signature_kind = ordinary_kind
+                    if is_media_part and message_signature is not None and message_signature_kind in ("text", "thought"):
+                        pass
+                    else:
+                        message_signature = sig
+                        message_signature_kind = ordinary_kind
 
             if not message_payload.get("tool_calls") and openai_finish_reason == "tool_calls":
                 openai_finish_reason = "stop"
@@ -1315,6 +1504,20 @@ def process_gemini_response_to_openai_dict(
                     text_signature_store.put(
                         request_model_str, clean_text_before_safety, message_signature, message_signature_kind
                     )
+            if (
+                is_image_response_model
+                and img_lead_text_chunks
+                and img_lead_text_sig
+                and not prefill_text
+                and openai_finish_reason == "stop"
+            ):
+                image_lead_text_signature_store.put(
+                    request_model_str,
+                    "".join(img_lead_text_chunks),
+                    img_lead_text_sig,
+                    image_data=first_resp_image_bytes,
+                    alt_image_data=first_resp_image_opt_bytes,
+                )
             if ordinary_metadata:
                 google = message_payload.setdefault("extra_content", {}).setdefault("google", {})
                 google["ordinary_parts"] = ordinary_metadata

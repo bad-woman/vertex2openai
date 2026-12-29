@@ -43,6 +43,7 @@ from message_processing import (
     thought_signature_extra,
     ordinary_part_metadata,
     _requires_signature,
+    _is_image_signature_model,
 )
 from logger import stats
 from signature_store import (
@@ -50,6 +51,7 @@ from signature_store import (
     SignatureState,
     signature_store,
     image_signature_store,
+    image_lead_text_signature_store,
     text_signature_store,
     SKIP_VALIDATOR_SENTINEL,
 )
@@ -413,6 +415,11 @@ async def _collect_full_response_once(
                     output_images: list[dict] = []
                     last_text_sig: Optional[bytes] = None
                     last_text_sig_kind: str = ""
+                    is_img_sig_model_fake = _is_image_signature_model(base_model_name)
+                    fake_img_lead_chunks: list[str] = []
+                    fake_img_lead_sig: Optional[bytes] = None
+                    fake_seen_img = False
+                    fake_first_img_b: Optional[bytes] = None
                     async for obj in _iter_json_objects(_F(response.text)):
                         sampler.add(obj)
                         for et, data in _extract_from_results(obj):
@@ -421,16 +428,25 @@ async def _collect_full_response_once(
                                     continue
                                 full_text += data
                                 raw_text_only += data
+                                if is_img_sig_model_fake and not fake_seen_img and data:
+                                    fake_img_lead_chunks.append(data)
                             elif et == "thought":
                                 reasoning_text += data
                             elif et == "image":
                                 img_md = data["markdown"] if isinstance(data, dict) else str(data)
                                 img_b = data.get("raw_bytes", b"") if isinstance(data, dict) else b""
-                                if img_b:
-                                    pending_img_bytes.append(img_b)
-                                if isinstance(data, dict) and data.get("mime_type") and data.get("b64"):
-                                    output_images.append({"mimeType": data["mime_type"], "data": data["b64"]})
-                                full_text += img_md
+                                is_th_img = bool(data.get("is_thought")) if isinstance(data, dict) else False
+                                if is_th_img:
+                                    reasoning_text += img_md
+                                else:
+                                    fake_seen_img = True
+                                    if img_b:
+                                        pending_img_bytes.append(img_b)
+                                        if fake_first_img_b is None:
+                                            fake_first_img_b = img_b
+                                    if isinstance(data, dict) and data.get("mime_type") and data.get("b64"):
+                                        output_images.append({"mimeType": data["mime_type"], "data": data["b64"]})
+                                    full_text += img_md
                             elif et == "thought_signature":
                                 sig_b = _signature_bytes_from_wire(data.get("value"))
                                 if sig_b:
@@ -439,6 +455,8 @@ async def _collect_full_response_once(
                                     if pk in ("text", "signature_only"):
                                         last_text_sig = sig_b
                                         last_text_sig_kind = pk
+                                        if is_img_sig_model_fake and not fake_seen_img and fake_img_lead_sig is None:
+                                            fake_img_lead_sig = sig_b
                                 if sig_b and pending_img_bytes:
                                     for ib in pending_img_bytes:
                                         if not image_signature_store.get(ib):
@@ -536,6 +554,20 @@ async def _collect_full_response_once(
                         and "data:image/" not in full_text
                     ):
                         text_signature_store.put(base_model_name, full_text, last_text_sig, last_text_sig_kind)
+                    if (
+                        is_img_sig_model_fake
+                        and fake_img_lead_chunks
+                        and fake_img_lead_sig
+                        and not prefill_active
+                        and not fatal_error
+                        and _fake_fin_r == "stop"
+                    ):
+                        image_lead_text_signature_store.put(
+                            base_model_name,
+                            "".join(fake_img_lead_chunks),
+                            fake_img_lead_sig,
+                            image_data=fake_first_img_b,
+                        )
                     return {
                         "kind": "ok",
                         "full_text": full_text + safety_html,
@@ -1522,6 +1554,11 @@ class CookieProxyUpstream(BaseUpstream):
                     pending_nonstream_imgs: list[bytes] = []
                     nonstream_output_images: list[dict] = []
                     nonstream_output_tool_calls: list[dict] = []
+                    is_img_sig_model_ns = _is_image_signature_model(base_model_name)
+                    ns_img_lead_chunks: list[str] = []
+                    ns_img_lead_sig: Optional[bytes] = None
+                    ns_seen_img = False
+                    ns_first_img_b: Optional[bytes] = None
                     async for obj in _iter_json_objects(_FakeResponse(response.text)):
                         sampler.add(obj)
                         for event_type, data in _extract_from_results(obj):
@@ -1530,6 +1567,8 @@ class CookieProxyUpstream(BaseUpstream):
                                     continue
                                 full_text += data
                                 raw_text_only_ns += data
+                                if is_img_sig_model_ns and not ns_seen_img and data:
+                                    ns_img_lead_chunks.append(data)
                                 _append_merged_ordinary_meta(
                                     ordinary_metadata, part_order, ordinary_part_metadata("text", data, None)
                                 )
@@ -1542,14 +1581,25 @@ class CookieProxyUpstream(BaseUpstream):
                             elif event_type == "image":
                                 img_md = data["markdown"] if isinstance(data, dict) else str(data)
                                 img_b = data.get("raw_bytes", b"") if isinstance(data, dict) else b""
-                                if img_b:
-                                    pending_nonstream_imgs.append(img_b)
-                                if isinstance(data, dict) and data.get("mime_type") and data.get("b64"):
-                                    nonstream_output_images.append({"mimeType": data["mime_type"], "data": data["b64"]})
-                                full_text += img_md
-                                _append_merged_ordinary_meta(
-                                    ordinary_metadata, part_order, ordinary_part_metadata("text", img_md, None)
-                                )
+                                is_th_img_ns = bool(data.get("is_thought")) if isinstance(data, dict) else False
+                                if is_th_img_ns:
+                                    reasoning_text += img_md
+                                    if not strip_thoughts:
+                                        _append_merged_ordinary_meta(
+                                            ordinary_metadata, part_order, ordinary_part_metadata("thought", img_md, None)
+                                        )
+                                else:
+                                    ns_seen_img = True
+                                    if img_b:
+                                        pending_nonstream_imgs.append(img_b)
+                                        if ns_first_img_b is None:
+                                            ns_first_img_b = img_b
+                                    if isinstance(data, dict) and data.get("mime_type") and data.get("b64"):
+                                        nonstream_output_images.append({"mimeType": data["mime_type"], "data": data["b64"]})
+                                    full_text += img_md
+                                    _append_merged_ordinary_meta(
+                                        ordinary_metadata, part_order, ordinary_part_metadata("text", img_md, None)
+                                    )
                             elif event_type == "function_call":
                                 completed_calls, s_delta, s_sig = fc_assembler.feed_with_synthetic(
                                     data, thought_signature=_signature_bytes_from_wire(data.get("thought_signature")),
@@ -1587,6 +1637,8 @@ class CookieProxyUpstream(BaseUpstream):
                                             image_signature_store.put(ib, sig)
                                 if sig:
                                     p_kind = data.get("part_kind")
+                                    if is_img_sig_model_ns and not ns_seen_img and ns_img_lead_sig is None and p_kind in ("text", "signature_only"):
+                                        ns_img_lead_sig = sig
                                     message_extra = thought_signature_extra(sig, p_kind)
                                     can_attach_prev = (
                                         p_kind in ("text", "thought")
@@ -1762,6 +1814,20 @@ class CookieProxyUpstream(BaseUpstream):
                     _ns_kind = _ns_g.get("thought_signature_part") or "text"
                     if _ns_sig and _ns_kind in ("text", "signature_only"):
                         text_signature_store.put(base_model_name, full_text, _ns_sig, _ns_kind)
+            if (
+                is_img_sig_model_ns
+                and ns_img_lead_chunks
+                and ns_img_lead_sig
+                and not prefill_text
+                and not fatal_error
+                and finish_reason == "stop"
+            ):
+                image_lead_text_signature_store.put(
+                    base_model_name,
+                    "".join(ns_img_lead_chunks),
+                    ns_img_lead_sig,
+                    image_data=ns_first_img_b,
+                )
 
             return JSONResponse(content={
                 "id": response_id,
