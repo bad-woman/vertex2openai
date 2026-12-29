@@ -32,6 +32,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/static/app.css" />
+  <link rel="stylesheet" href="/static/motion-kit.css" />
 </head>
 <body data-avatar-mood="idle">
   <div class="theme-fx-bg" id="themeFxBg" aria-hidden="true"></div>
@@ -49,7 +50,7 @@
 
       <form id="loginForm" onsubmit="return handleLogin(event)" autocomplete="off">
         <div class="field-group login-form-group">
-          <label class="field-label" for="loginPwd">控制台访问密码（<span translate="no">API_KEY</span>）</label>
+          <label class="field-label" for="loginPwd"><span>控制台访问密码（<span translate="no">API_KEY</span>）</span></label>
           <div class="key-input-wrap">
             <input id="loginPwd" name="password" type="password" autocomplete="current-password" class="field-input" placeholder="输入部署时配置的 API_KEY" required />
             <button type="button" class="key-eye" id="pwdEyeBtn" onclick="togglePwd()" aria-pressed="false" aria-label="显示密码">
@@ -69,6 +70,7 @@
 
   <script src="/static/theme-icons.js"></script>
   <script src="/static/theme-fx.js"></script>
+  <script src="/static/motion-kit.js"></script>
   <script>
     (function () {
       "use strict";
@@ -107,13 +109,19 @@
 
       window.handleLogin = async function (ev) {
         ev.preventDefault();
+        var M = window.AP2A_MOTION;
         var inp = document.getElementById("loginPwd");
         var btn = document.getElementById("loginBtn");
         var err = document.getElementById("loginErr");
+        var okRedirect = false;
         err.classList.remove("show");
         err.textContent = "";
-        btn.disabled = true;
-        btn.textContent = "验证中…";
+        if (M && typeof M.setButtonState === "function") {
+          M.setButtonState(btn, "loading", { label: "验证中…" });
+        } else {
+          btn.disabled = true;
+          btn.textContent = "验证中…";
+        }
         try {
           var r = await fetch("/api/login", {
             method: "POST",
@@ -123,6 +131,10 @@
           var d = {};
           try { d = await r.json(); } catch (e) {}
           if (r.ok && d.ok) {
+            okRedirect = true;
+            if (M && typeof M.flashButtonDone === "function") {
+              M.flashButtonDone(btn, { label: "已验证" });
+            }
             location.href = "/";
             return false;
           }
@@ -133,8 +145,14 @@
           err.textContent = "无法连接服务，请确认容器已启动且网络通畅后重试。";
           err.classList.add("show");
         } finally {
-          btn.disabled = false;
-          btn.textContent = "进入控制台";
+          if (!okRedirect) {
+            if (M && typeof M.setButtonState === "function") {
+              M.setButtonState(btn, "idle");
+            } else {
+              btn.disabled = false;
+              btn.textContent = "进入控制台";
+            }
+          }
         }
         return false;
       };

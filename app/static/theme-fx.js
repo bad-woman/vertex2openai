@@ -1130,8 +1130,8 @@
             </linearGradient>
             <linearGradient id="tfx_gnCrest" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stop-color="#ffffff" stop-opacity="0"/>
-              <stop offset="44%" stop-color="#d5dde8" stop-opacity="0.54"/>
-              <stop offset="68%" stop-color="#f8fafc" stop-opacity="0.72"/>
+              <stop offset="44%" stop-color="#d5dde8" stop-opacity="0.22"/>
+              <stop offset="68%" stop-color="#f8fafc" stop-opacity="0.32"/>
               <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
             </linearGradient>
           </defs>
@@ -1139,9 +1139,9 @@
             <path d="M-130 270 C130 85, 445 325, 990 68 L990 335 C520 520, 190 288, -130 468 Z" fill="url(#tfx_gnW1)"/>
             <path d="M-90 618 C220 428, 560 738, 990 428 L990 652 C580 912, 240 608, -90 798 Z" fill="url(#tfx_gnW2)"/>
             <path d="M-110 958 C210 790, 550 1050, 990 828 L990 1200 L-110 1200 Z" fill="url(#tfx_gnW3)"/>
-            <path d="M-50 296 C180 132, 480 338, 960 118" stroke="url(#tfx_gnCrest)" stroke-width="6.5" stroke-linecap="round"/>
-            <path d="M-40 648 C250 468, 580 744, 960 472" stroke="url(#tfx_gnCrest)" stroke-width="5.5" stroke-linecap="round" opacity="0.68"/>
-            <path d="M-40 994 C230 848, 560 1058, 960 868" stroke="url(#tfx_gnCrest)" stroke-width="6" stroke-linecap="round" opacity="0.72"/>
+            <path d="M-50 296 C180 132, 480 338, 960 118" stroke="url(#tfx_gnCrest)" stroke-width="3.4" stroke-linecap="round" opacity="0.82"/>
+            <path d="M-40 648 C250 468, 580 744, 960 472" stroke="url(#tfx_gnCrest)" stroke-width="2.8" stroke-linecap="round" opacity="0.58"/>
+            <path d="M-40 994 C230 848, 560 1058, 960 868" stroke="url(#tfx_gnCrest)" stroke-width="3" stroke-linecap="round" opacity="0.62"/>
           </g>
         </svg>`;
     }
