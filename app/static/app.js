@@ -6,6 +6,102 @@
 
   const $ = (id) => document.getElementById(id);
   const T = window.AP2A_THEMES;
+  const getMotion = () => window.AP2A_MOTION || null;
+
+  function setRollingText(el, text, opts) {
+    if (!el) return;
+    const s = String(text == null ? "" : text);
+    const M = getMotion();
+    if (M && typeof M.updateRollingNumber === "function") {
+      M.updateRollingNumber(el, s, opts);
+    } else {
+      el.textContent = s;
+    }
+  }
+
+  function syncSegFor(elOrChild, opts) {
+    const M = getMotion();
+    if (!M) return;
+    const seg = elOrChild && elOrChild.classList && elOrChild.classList.contains("segmented")
+      ? elOrChild
+      : (elOrChild && elOrChild.closest ? elOrChild.closest(".segmented") : null);
+    if (seg && typeof M.syncSegmented === "function") {
+      M.syncSegmented(seg, opts);
+    } else if (typeof M.syncAllSegmented === "function") {
+      M.syncAllSegmented(opts);
+    }
+  }
+
+  function syncAllSegs(opts) {
+    const M = getMotion();
+    if (M && typeof M.syncAllSegmented === "function") {
+      M.syncAllSegmented(opts);
+    }
+  }
+
+  function setBtnState(btn, state, opts) {
+    if (!btn) return;
+    const M = getMotion();
+    if (M && typeof M.setButtonState === "function") {
+      M.setButtonState(btn, state, opts);
+    }
+  }
+
+  function flashBtnDone(btn, opts) {
+    if (!btn) return;
+    const M = getMotion();
+    if (M && typeof M.flashButtonDone === "function") {
+      M.flashButtonDone(btn, opts);
+    }
+  }
+
+  function setElInert(el, isInert) {
+    if (!el) return;
+    const collapsed = Boolean(isInert);
+    const M = getMotion();
+    if (M && typeof M.setDrawerInert === "function") {
+      M.setDrawerInert(el, collapsed);
+    } else {
+      el.inert = collapsed;
+      if (collapsed) el.setAttribute("inert", "");
+      else el.removeAttribute("inert");
+    }
+  }
+
+  async function copyTextWithFallback(text) {
+    const str = String(text == null ? "" : text);
+    if (!str) return false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(str);
+        return true;
+      } catch (e) {}
+    }
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let ta = null;
+    try {
+      ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.setAttribute("aria-hidden", "true");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus({ preventScroll: true });
+      ta.select();
+      try { ta.setSelectionRange(0, str.length); } catch (e) {}
+      return Boolean(document.execCommand && document.execCommand("copy"));
+    } catch (e) {
+      return false;
+    } finally {
+      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+      if (prevFocus && document.contains(prevFocus)) {
+        try { prevFocus.focus({ preventScroll: true }); } catch (e) {}
+      }
+    }
+  }
 
   const TAB_TITLES = {
     overview: "数据概览",
@@ -61,6 +157,7 @@
 
   const EYE_OPEN_SVG = `<svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
   const EYE_OFF_SVG = `<svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+  const DRAG_HANDLE_SVG = `<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><circle cx="5.5" cy="3.5" r="1.3"/><circle cx="10.5" cy="3.5" r="1.3"/><circle cx="5.5" cy="8" r="1.3"/><circle cx="10.5" cy="8" r="1.3"/><circle cx="5.5" cy="12.5" r="1.3"/><circle cx="10.5" cy="12.5" r="1.3"/></svg>`;
 
   /* ── Shared Utilities ── */
   function escHtml(s) {
@@ -270,17 +367,45 @@
   }
 
   let mobSheetOpen = false;
+  let mobSheetTriggerEl = null;
+
+  function setMobileSheetBackgroundInert(isInert) {
+    const targets = [
+      document.querySelector(".app-shell"),
+      document.querySelector(".mobile-topbar"),
+      document.querySelector(".mobile-bottom-nav"),
+      document.querySelector(".skip-link")
+    ];
+    targets.forEach((el) => setElInert(el, isInert));
+    const dirtyWrap = $("dirtyBarWrap");
+    if (dirtyWrap) {
+      setElInert(dirtyWrap, isInert ? true : !dirtyWrap.classList.contains("show"));
+    }
+  }
+
   window.openMobileThemeSheet = function () {
     const sheet = $("mobileThemeSheet");
     const scrim = $("mobSheetScrim");
     const btn = $("mobThemeBtn");
     if (!sheet) return;
+    const ae = document.activeElement;
+    mobSheetTriggerEl = (ae instanceof HTMLElement && ae !== document.body && ae !== document.documentElement) ? ae : btn;
     mobSheetOpen = true;
+    setElInert(sheet, false);
     sheet.classList.add("open");
     sheet.setAttribute("aria-hidden", "false");
     if (scrim) scrim.classList.add("open");
     if (btn) btn.setAttribute("aria-expanded", "true");
     document.body.classList.add("mob-sheet-open");
+    setMobileSheetBackgroundInert(true);
+    void sheet.offsetWidth;
+    const closeBtn = $("mobSheetCloseBtn");
+    if (closeBtn) {
+      closeBtn.focus();
+      requestAnimationFrame(() => {
+        if (mobSheetOpen && !sheet.contains(document.activeElement)) closeBtn.focus();
+      });
+    }
   };
 
   window.closeMobileThemeSheet = function () {
@@ -288,12 +413,24 @@
     const scrim = $("mobSheetScrim");
     const btn = $("mobThemeBtn");
     if (!sheet) return;
+    const wasOpen = mobSheetOpen;
     mobSheetOpen = false;
     sheet.classList.remove("open");
     sheet.setAttribute("aria-hidden", "true");
+    setElInert(sheet, true);
     if (scrim) scrim.classList.remove("open");
     if (btn) btn.setAttribute("aria-expanded", "false");
     document.body.classList.remove("mob-sheet-open");
+    setMobileSheetBackgroundInert(false);
+    if (wasOpen) {
+      const restoreEl = (mobSheetTriggerEl && document.contains(mobSheetTriggerEl)) ? mobSheetTriggerEl : btn;
+      mobSheetTriggerEl = null;
+      if (restoreEl && typeof restoreEl.focus === "function") {
+        restoreEl.focus();
+      }
+    } else {
+      mobSheetTriggerEl = null;
+    }
   };
 
   window.toggleMobileThemeSheet = function () {
@@ -307,8 +444,8 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && mobSheetOpen) {
+      e.preventDefault();
       window.closeMobileThemeSheet();
-      if ($("mobThemeBtn")) $("mobThemeBtn").focus();
     }
   });
 
@@ -687,6 +824,7 @@
     setTimeout(() => el.remove(), 400);
   }
   document.addEventListener("pointerdown", (e) => {
+    if (e.target && e.target.closest && e.target.closest(".drag-handle")) return;
     const isGlass = currentTheme === "glass-day" || currentTheme === "glass-night";
     const el = e.target && e.target.closest
       ? e.target.closest(isGlass ? (SFX_CLICK_SEL + ", .kpi-card, .glass-card, .page-header") : SFX_CLICK_SEL)
@@ -721,6 +859,8 @@
       renderThemePickers();
       if (lastStatsPayload) renderOverview(lastStatsPayload);
       updateTerminalTelemetry();
+      syncAllSegs({ instant: true });
+      requestAnimationFrame(() => syncAllSegs({ instant: true }));
       closeMobileThemePopover();
     });
   };
@@ -750,6 +890,7 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
+    syncSegFor(document.querySelector("[data-range]"));
     if (!skipUrl) syncUrlHash();
     fetchStats();
     if (expandedModelName && currentTab === "overview") {
@@ -764,7 +905,19 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
-    if (lastStatsPayload) renderModelStats(lastStatsPayload.models || []);
+    syncSegFor(document.querySelector("[data-sort]"));
+    if (lastStatsPayload) {
+      const models = lastStatsPayload.models || [];
+      const listEl = $("modelStatsList");
+      const M = getMotion();
+      if (M && typeof M.flipReorder === "function" && listEl && listEl.querySelector(".model-entry")) {
+        M.flipReorder(listEl, ".model-entry", (el) => el.dataset.modelEntry, () => {
+          renderModelStats(models);
+        });
+      } else {
+        renderModelStats(models);
+      }
+    }
   };
 
   window.toggleShowAllModels = function () {
@@ -833,7 +986,7 @@
     const okRateNum = doneTotal > 0 ? (ok / doneTotal) * 100 : null;
     const okRateStr = okRateNum != null ? okRateNum.toFixed(1) : "—";
 
-    $("kpiTotal").textContent = fmtNum(total);
+    setRollingText($("kpiTotal"), fmtNum(total));
     if (total > 0) {
       const exPct = Math.round((exReq / total) * 100);
       const ckPct = Math.max(0, 100 - exPct);
@@ -841,117 +994,145 @@
     } else {
       $("kpiTotalSub").textContent = "等待发起请求";
     }
-    $("kpiOk").textContent = fmtNum(ok);
+    setRollingText($("kpiOk"), fmtNum(ok));
     $("kpiOkSub").textContent = okRateNum != null ? `成功率 ${okRateStr}%` : "待命";
-    $("kpiRetry").textContent = fmtNum(retry);
-    $("kpiErr").textContent = fmtNum(err);
+    setRollingText($("kpiRetry"), fmtNum(retry));
+    setRollingText($("kpiErr"), fmtNum(err));
     const retryCard = $("kpiRetry") ? $("kpiRetry").closest(".kpi-card") : null;
     const errCard = $("kpiErr") ? $("kpiErr").closest(".kpi-card") : null;
     if (retryCard) retryCard.classList.toggle("is-zero-quiet", retry === 0);
     if (errCard) errCard.classList.toggle("is-zero-quiet", err === 0);
 
-    /* Health Donut SVG — 6 Distinct Instrument Treatments */
+    /* Health Donut SVG — Persistent DOM Reuse per Theme for Smooth Arc Transitions */
     const cx = 64, cy = 64, r = 50, circ = 2 * Math.PI * r;
-    const rawSegs = [
-      { val: ok, color: "var(--success)" },
-      { val: retry, color: "var(--warning)" },
-      { val: err, color: "var(--danger)" }
-    ].filter((s) => s.val > 0);
-
-    let arcsHtml = "";
-    if (rawSegs.length > 0) {
-      const sumVal = rawSegs.reduce((a, b) => a + b.val, 0);
-      const gap = rawSegs.length > 1 ? 4 : 0;
-      const usable = Math.max(10, circ - gap * rawSegs.length);
-      const minArc = 10;
-      let rawLens = rawSegs.map((s) => Math.max(minArc, (s.val / sumVal) * usable));
-      const lenTotal = rawLens.reduce((a, b) => a + b, 0);
-      rawLens = rawLens.map((l) => (l / lenTotal) * usable);
-
-      let offset = 0;
-      arcsHtml = rawSegs.map((s, idx) => {
-        const len = rawLens[idx];
-        const dashOffset = -(offset + gap / 2);
-        offset += len + gap;
-        return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="10.5"
-          stroke-dasharray="${len.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
-          stroke-linecap="butt" transform="rotate(-90 ${cx} ${cy})"/>`;
-      }).join("");
-    }
-
-    let donutDecor = "";
-    let donutOuter = "";
-    if (currentTheme === "star-night") {
-      /* Pure cool silver + ice-cyan astrolabe reticle dial (ZERO gold) */
-      donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="60.5" fill="none" stroke="#c8dcf4" stroke-opacity="0.38" stroke-width="0.9" stroke-dasharray="2 5"/>
-        <path d="M64 1v6M64 121v6M1 64h6M121 64h6" stroke="#7cd0ff" stroke-width="1.3" opacity="0.82"/>
-        <circle cx="${cx}" cy="${cy}" r="39" fill="none" stroke="#7cd0ff" stroke-opacity="0.36" stroke-width="0.9" stroke-dasharray="1.5 4"/>
-      `;
-    } else if (currentTheme === "pop-day") {
-      donutOuter = `
-        <circle cx="${cx}" cy="${cy}" r="56" fill="none" stroke="#1c192b" stroke-width="2"/>
-        <circle cx="${cx}" cy="${cy}" r="44" fill="none" stroke="#1c192b" stroke-width="2"/>
-      `;
-    } else if (currentTheme === "vinyl-night") {
-      donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="59.5" fill="none" stroke="#cca059" stroke-opacity="0.34" stroke-width="1"/>
-        <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#ddd5c7" stroke-opacity="0.16" stroke-width="0.7"/>
-        <circle cx="${cx}" cy="${cy}" r="41" fill="none" stroke="#cca059" stroke-opacity="0.28" stroke-width="0.9"/>
-        <circle cx="${cx}" cy="${cy}" r="38" fill="none" stroke="#6ba892" stroke-opacity="0.32" stroke-width="0.8" stroke-dasharray="2 3"/>
-        <circle cx="64" cy="4.5" r="2.2" fill="#cca059"/>
-      `;
-    } else if (currentTheme === "paper-day") {
-      /* Eye-care Xuan-paper scholar compass ring & softened vermilion north dot */
-      donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#7c6d58" stroke-opacity="0.45" stroke-width="0.9"/>
-        <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#2a6652" stroke-opacity="0.34" stroke-width="0.9" stroke-dasharray="2 3.5"/>
-        <circle cx="64" cy="5.5" r="2.2" fill="#ad4a41"/>
-      `;
-    } else if (currentTheme === "lacquer-night") {
-      /* Authentic Chinese urushi double gold-filigree filament + crimson inner halo */
-      donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="59" fill="none" stroke="#d4af70" stroke-opacity="0.48" stroke-width="0.9"/>
-        <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#d85d87" stroke-opacity="0.30" stroke-width="0.7"/>
-        <circle cx="${cx}" cy="${cy}" r="39.5" fill="none" stroke="#d4af70" stroke-opacity="0.38" stroke-width="0.8"/>
-      `;
-    } else if (currentTheme === "glass-day") {
-      /* Minimalist optical crystal specular outer & inner refraction hairlines */
-      donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="1.1"/>
-        <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#647c96" stroke-opacity="0.22" stroke-width="0.9"/>
-      `;
-    } else if (currentTheme === "glass-night") {
-      /* Minimalist smoked-obsidian titanium specular lens rings */
-      donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#e2e8f0" stroke-opacity="0.24" stroke-width="1"/>
-        <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="0.85"/>
-      `;
-    } else {
-      donutDecor = `
-        <circle cx="${cx}" cy="${cy}" r="58" fill="none" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.4"/>
-        <circle cx="${cx}" cy="${cy}" r="39.5" fill="none" stroke="#0068b8" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="3 4"/>
-      `;
-    }
-
+    const circStr = circ.toFixed(2);
     const donutSvg = $("healthDonutSvg");
     donutSvg.setAttribute("aria-label", okRateNum != null
       ? `服务成功率 ${okRateStr}%，正常 ${ok} 次，重试 ${retry} 次，异常 ${err} 次`
       : "服务待命，暂无请求统计");
-    donutSvg.innerHTML = `
-      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--track-bg)" stroke-width="10.5"/>
-      ${donutDecor}
-      ${arcsHtml}
-      ${donutOuter}
-    `;
+
+    if (donutSvg.dataset.theme !== currentTheme || !donutSvg.querySelector(".donut-arcs-layer")) {
+      let donutDecor = "";
+      let donutOuter = "";
+      if (currentTheme === "star-night") {
+        /* Pure cool silver + ice-cyan astrolabe reticle dial (ZERO gold) */
+        donutDecor = `
+          <circle cx="${cx}" cy="${cy}" r="60.5" fill="none" stroke="#c8dcf4" stroke-opacity="0.38" stroke-width="0.9" stroke-dasharray="2 5"/>
+          <path d="M64 1v6M64 121v6M1 64h6M121 64h6" stroke="#7cd0ff" stroke-width="1.3" opacity="0.82"/>
+          <circle cx="${cx}" cy="${cy}" r="39" fill="none" stroke="#7cd0ff" stroke-opacity="0.36" stroke-width="0.9" stroke-dasharray="1.5 4"/>
+        `;
+      } else if (currentTheme === "pop-day") {
+        donutOuter = `
+          <circle cx="${cx}" cy="${cy}" r="56" fill="none" stroke="#1c192b" stroke-width="2"/>
+          <circle cx="${cx}" cy="${cy}" r="44" fill="none" stroke="#1c192b" stroke-width="2"/>
+        `;
+      } else if (currentTheme === "vinyl-night") {
+        donutDecor = `
+          <circle cx="${cx}" cy="${cy}" r="59.5" fill="none" stroke="#cca059" stroke-opacity="0.34" stroke-width="1"/>
+          <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#ddd5c7" stroke-opacity="0.16" stroke-width="0.7"/>
+          <circle cx="${cx}" cy="${cy}" r="41" fill="none" stroke="#cca059" stroke-opacity="0.28" stroke-width="0.9"/>
+          <circle cx="${cx}" cy="${cy}" r="38" fill="none" stroke="#6ba892" stroke-opacity="0.32" stroke-width="0.8" stroke-dasharray="2 3"/>
+          <circle cx="64" cy="4.5" r="2.2" fill="#cca059"/>
+        `;
+      } else if (currentTheme === "paper-day") {
+        /* Eye-care Xuan-paper scholar compass ring & softened vermilion north dot */
+        donutDecor = `
+          <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#7c6d58" stroke-opacity="0.45" stroke-width="0.9"/>
+          <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#2a6652" stroke-opacity="0.34" stroke-width="0.9" stroke-dasharray="2 3.5"/>
+          <circle cx="64" cy="5.5" r="2.2" fill="#ad4a41"/>
+        `;
+      } else if (currentTheme === "lacquer-night") {
+        /* Authentic Chinese urushi double gold-filigree filament + crimson inner halo */
+        donutDecor = `
+          <circle cx="${cx}" cy="${cy}" r="59" fill="none" stroke="#d4af70" stroke-opacity="0.48" stroke-width="0.9"/>
+          <circle cx="${cx}" cy="${cy}" r="56.5" fill="none" stroke="#d85d87" stroke-opacity="0.30" stroke-width="0.7"/>
+          <circle cx="${cx}" cy="${cy}" r="39.5" fill="none" stroke="#d4af70" stroke-opacity="0.38" stroke-width="0.8"/>
+        `;
+      } else if (currentTheme === "glass-day") {
+        /* Minimalist optical crystal specular outer & inner refraction hairlines */
+        donutDecor = `
+          <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="1.1"/>
+          <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#647c96" stroke-opacity="0.22" stroke-width="0.9"/>
+        `;
+      } else if (currentTheme === "glass-night") {
+        /* Minimalist smoked-obsidian titanium specular lens rings */
+        donutDecor = `
+          <circle cx="${cx}" cy="${cy}" r="58.5" fill="none" stroke="#e2e8f0" stroke-opacity="0.24" stroke-width="1"/>
+          <circle cx="${cx}" cy="${cy}" r="40" fill="none" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="0.85"/>
+        `;
+      } else {
+        donutDecor = `
+          <circle cx="${cx}" cy="${cy}" r="58" fill="none" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.4"/>
+          <circle cx="${cx}" cy="${cy}" r="39.5" fill="none" stroke="#0068b8" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="3 4"/>
+        `;
+      }
+      donutSvg.innerHTML = `
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--track-bg)" stroke-width="10.5"/>
+        <g class="donut-decor-layer">${donutDecor}</g>
+        <g class="donut-arcs-layer">
+          <circle class="donut-arc" data-seg="ok" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--success)" stroke-width="10.5" stroke-linecap="butt" transform="rotate(-90 ${cx} ${cy})" stroke-dasharray="0 ${circStr}" stroke-dashoffset="0" opacity="0"/>
+          <circle class="donut-arc" data-seg="retry" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--warning)" stroke-width="10.5" stroke-linecap="butt" transform="rotate(-90 ${cx} ${cy})" stroke-dasharray="0 ${circStr}" stroke-dashoffset="0" opacity="0"/>
+          <circle class="donut-arc" data-seg="err" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--danger)" stroke-width="10.5" stroke-linecap="butt" transform="rotate(-90 ${cx} ${cy})" stroke-dasharray="0 ${circStr}" stroke-dashoffset="0" opacity="0"/>
+        </g>
+        <g class="donut-outer-layer">${donutOuter}</g>
+      `;
+      donutSvg.dataset.theme = currentTheme;
+    }
+
+    const activeSegs = [
+      { key: "ok", val: ok },
+      { key: "retry", val: retry },
+      { key: "err", val: err }
+    ].filter((s) => s.val > 0);
+
+    const segMap = {
+      ok: { len: 0, offset: 0, vis: false },
+      retry: { len: 0, offset: 0, vis: false },
+      err: { len: 0, offset: 0, vis: false }
+    };
+
+    if (activeSegs.length > 0) {
+      const sumVal = activeSegs.reduce((a, b) => a + b.val, 0);
+      const gap = activeSegs.length > 1 ? 4 : 0;
+      const usable = Math.max(10, circ - gap * activeSegs.length);
+      const minArc = 10;
+      let rawLens = activeSegs.map((s) => Math.max(minArc, (s.val / sumVal) * usable));
+      const lenTotal = rawLens.reduce((a, b) => a + b, 0);
+      rawLens = rawLens.map((l) => (l / lenTotal) * usable);
+
+      let offset = 0;
+      activeSegs.forEach((s, idx) => {
+        const len = rawLens[idx];
+        const dashOffset = -(offset + gap / 2);
+        offset += len + gap;
+        segMap[s.key] = { len, offset: dashOffset, vis: true };
+      });
+    }
+
+    ["ok", "retry", "err"].forEach((k) => {
+      const arcEl = donutSvg.querySelector(`.donut-arc[data-seg="${k}"]`);
+      if (!arcEl) return;
+      const info = segMap[k];
+      const da = `${info.len.toFixed(2)} ${circStr}`;
+      const op = info.vis ? "1" : "0";
+      arcEl.setAttribute("stroke-dasharray", da);
+      arcEl.setAttribute("opacity", op);
+      arcEl.style.strokeDasharray = da;
+      arcEl.style.opacity = op;
+      if (info.vis) {
+        const doff = info.offset.toFixed(2);
+        arcEl.setAttribute("stroke-dashoffset", doff);
+        arcEl.style.strokeDashoffset = doff;
+      }
+    });
 
     const hp = $("healthStatusPill");
     if (okRateNum == null) {
-      $("donutPct").textContent = "—";
+      setRollingText($("donutPct"), "—");
       $("donutSub").textContent = "待命";
       if (hp) { hp.textContent = "待命"; hp.className = "pill primary num"; }
     } else {
-      $("donutPct").textContent = `${okRateStr}%`;
+      setRollingText($("donutPct"), `${okRateStr}%`);
       $("donutSub").textContent = "成功率";
       if (hp) {
         hp.textContent = (okRateNum >= 95 ? "健康 " : "波动 ") + okRateStr + "%";
@@ -1172,37 +1353,50 @@
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
       隐式缓存命中 ${cacheRate}%
     `;
-    $("tokenGrandTotal").textContent = fmtTok(grandTotal);
+    setRollingText($("tokenGrandTotal"), fmtTok(grandTotal));
     $("tokenCacheSaveHint").textContent = grandTotal > 0
       ? (cachedTk > 0 ? `隐式前缀缓存已命中 ${fmtTok(cachedTk)} 输入算力（占总输入 ${cacheRate}%）` : "当前周期暂未命中隐式前缀缓存")
       : "暂无算力消耗记录";
 
     const meters = [
-      { name: "输入 Prompt 总量", val: fmtTok(promptTk), pct: grandTotal > 0 ? (promptTk / grandTotal) * 100 : 0, color: "var(--primary)", extra: grandTotal > 0 ? `占比 ${((promptTk / grandTotal) * 100).toFixed(1)}%` : "0%" },
-      { name: "隐式前缀缓存命中", val: fmtTok(cachedTk), pct: promptTk > 0 ? (cachedTk / promptTk) * 100 : 0, color: "linear-gradient(90deg, var(--cache), var(--cache-glow))", extra: `命中输入 ${cacheRate}%`, badge: true },
-      { name: "思考消耗（含隐性思考）", val: fmtTok(thoughtTk), pct: grandTotal > 0 ? (thoughtTk / grandTotal) * 100 : 0, color: "var(--think)", extra: grandTotal > 0 ? `占比 ${((thoughtTk / grandTotal) * 100).toFixed(1)}%` : "0%" },
-      { name: "可见正文输出", val: fmtTok(outputTk), pct: grandTotal > 0 ? (outputTk / grandTotal) * 100 : 0, color: "var(--accent)", extra: grandTotal > 0 ? `占比 ${((outputTk / grandTotal) * 100).toFixed(1)}%` : "0%" }
+      { key: "prompt", name: "输入 Prompt 总量", val: fmtTok(promptTk), pct: grandTotal > 0 ? (promptTk / grandTotal) * 100 : 0, color: "var(--primary)", dotColor: "var(--primary)", extra: grandTotal > 0 ? `占比 ${((promptTk / grandTotal) * 100).toFixed(1)}%` : "0%" },
+      { key: "cached", name: "隐式前缀缓存命中", val: fmtTok(cachedTk), pct: promptTk > 0 ? (cachedTk / promptTk) * 100 : 0, color: "linear-gradient(90deg, var(--cache), var(--cache-glow))", isGradient: true, dotColor: "var(--cache)", extra: `命中输入 ${cacheRate}%` },
+      { key: "thought", name: "思考消耗（含隐性思考）", val: fmtTok(thoughtTk), pct: grandTotal > 0 ? (thoughtTk / grandTotal) * 100 : 0, color: "var(--think)", dotColor: "var(--think)", extra: grandTotal > 0 ? `占比 ${((thoughtTk / grandTotal) * 100).toFixed(1)}%` : "0%" },
+      { key: "output", name: "可见正文输出", val: fmtTok(outputTk), pct: grandTotal > 0 ? (outputTk / grandTotal) * 100 : 0, color: "var(--accent)", dotColor: "var(--accent)", extra: grandTotal > 0 ? `占比 ${((outputTk / grandTotal) * 100).toFixed(1)}%` : "0%" }
     ];
-    $("tokenRadarList").innerHTML = meters.map((m) => {
-      const ratio = m.pct > 0 ? Math.min(1, Math.max(0.03, m.pct / 100)).toFixed(3) : "0";
-      return `
-        <div class="meter-item">
-          <div class="meter-top">
-            <span class="meter-name">
-              <i class="swatch-dot" style="background:${m.badge ? "var(--cache)" : m.color}" aria-hidden="true"></i>
-              ${m.name}
-            </span>
-            <span class="meter-val num">
-              <span>${m.val}</span>
-              <span class="meter-extra">${m.extra}</span>
-            </span>
+    const radarBox = $("tokenRadarList");
+    if (radarBox) {
+      if (!radarBox.querySelector(".meter-item")) {
+        radarBox.innerHTML = meters.map((m) => `
+          <div class="meter-item" data-meter="${m.key}">
+            <div class="meter-top">
+              <span class="meter-name">
+                <i class="swatch-dot" style="background:${m.dotColor}" aria-hidden="true"></i>
+                ${m.name}
+              </span>
+              <span class="meter-val num">
+                <span class="meter-val-num"></span>
+                <span class="meter-extra"></span>
+              </span>
+            </div>
+            <div class="meter-track">
+              <div class="meter-fill" style="transform:scaleX(0);${m.isGradient ? `background:${m.color}` : `background-color:${m.color}`};"></div>
+            </div>
           </div>
-          <div class="meter-track">
-            <div class="meter-fill" style="transform:scaleX(${ratio});background:${m.color};"></div>
-          </div>
-        </div>
-      `;
-    }).join("");
+        `).join("");
+      }
+      meters.forEach((m) => {
+        const row = radarBox.querySelector(`.meter-item[data-meter="${m.key}"]`);
+        if (!row) return;
+        const valEl = row.querySelector(".meter-val-num");
+        const extraEl = row.querySelector(".meter-extra");
+        const fillEl = row.querySelector(".meter-fill");
+        const ratio = m.pct > 0 ? Math.min(1, Math.max(0.03, m.pct / 100)).toFixed(3) : "0";
+        if (valEl) setRollingText(valEl, m.val);
+        if (extraEl) extraEl.textContent = m.extra;
+        if (fillEl) fillEl.style.transform = `scaleX(${ratio})`;
+      });
+    }
 
     renderModelStats(d.models || []);
   }
@@ -1414,7 +1608,29 @@
   window.toggleModelInsight = function (modelName) {
     if (!modelName) return;
     expandedModelName = (expandedModelName === modelName) ? "" : modelName;
-    if (lastStatsPayload) renderModelStats(lastStatsPayload.models || []);
+    const box = $("modelStatsList");
+    const entries = box ? box.querySelectorAll(".model-entry") : null;
+    if (entries && entries.length) {
+      entries.forEach((entry) => {
+        const mName = entry.dataset.modelEntry;
+        const isOpen = mName === expandedModelName;
+        entry.classList.toggle("is-open", isOpen);
+        const rowBtn = entry.querySelector(".model-row");
+        if (rowBtn) rowBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        const wrap = entry.querySelector(".model-insight-wrap");
+        if (wrap) {
+          wrap.classList.toggle("is-open", isOpen);
+          wrap.setAttribute("aria-hidden", isOpen ? "false" : "true");
+          setElInert(wrap, !isOpen);
+        }
+        if (isOpen) {
+          const panel = entry.querySelector("[data-model-insight]");
+          if (panel) panel.innerHTML = renderModelInsightHtml(mName);
+        }
+      });
+    } else if (lastStatsPayload) {
+      renderModelStats(lastStatsPayload.models || []);
+    }
     if (expandedModelName && !modelDetailCache[modelDetailKey(expandedModelName)]) {
       fetchModelDetail(expandedModelName);
     }
@@ -1455,6 +1671,7 @@
     logsSubMode = "records";
     applyTab("logs");
     window.setLogsSub("records");
+    syncSegFor($("fltRecAll"), { instant: true });
   };
 
   function renderModelStats(rawList) {
@@ -1529,8 +1746,12 @@
               <svg aria-hidden="true" class="model-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </div>
           </button>
-          <div class="model-insight${isOpen ? "" : " is-hidden"}" data-model-insight="${escHtml(m.model)}">
-            ${isOpen ? renderModelInsightHtml(m.model) : ""}
+          <div class="model-insight-wrap${isOpen ? " is-open" : ""}" aria-hidden="${isOpen ? "false" : "true"}"${isOpen ? "" : " inert"}>
+            <div class="collapse-inner">
+              <div class="model-insight" data-model-insight="${escHtml(m.model)}">
+                ${isOpen ? renderModelInsightHtml(m.model) : ""}
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -1801,11 +2022,18 @@
     $("subChanTestBtn").setAttribute("aria-selected", isTest ? "true" : "false");
     $("channelSubConfig").classList.toggle("is-hidden", isTest);
     $("channelSubTest").classList.toggle("is-hidden", !isTest);
+    syncSegFor($("subChanConfigBtn"));
     if (currentTab === "channel" && typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
     if (isTest) {
       syncLabTargetOptions();
       scheduleLabInspect();
+      syncSegFor($("labStreamYes"), { instant: true });
+      syncSegFor(document.querySelector("[data-labview]"), { instant: true });
+      requestAnimationFrame(() => {
+        syncSegFor($("labStreamYes"), { instant: true });
+        syncSegFor(document.querySelector("[data-labview]"), { instant: true });
+      });
     }
   };
 
@@ -1868,9 +2096,13 @@
       $("cookieCardHitsPill").title = ckTip;
       const ci = $("cookieInput");
       if (ci && !ci.value) {
-        ci.placeholder = s.google_cookie_configured
-          ? `已配置：${s.google_cookie}（留空保持不变，需更新时粘贴新 Cookie…）`
-          : "粘贴 console.cloud.google.com 的完整 Cookie…";
+        if (s.google_cookie_configured) {
+          const rawCk = String(s.google_cookie || "").trim();
+          const ckDesc = /^已配置/.test(rawCk) ? rawCk : (rawCk ? `已配置：${rawCk}` : "已配置");
+          ci.placeholder = `${ckDesc}（留空保持不变，需更新时粘贴新 Cookie…）`;
+        } else {
+          ci.placeholder = "粘贴 console.cloud.google.com 的完整 Cookie…";
+        }
       }
       const sp = $("cookieStatePill");
       if (sp) {
@@ -1913,7 +2145,7 @@
     });
   }
 
-  window.saveCookie = async function () {
+  window.saveCookie = async function (btnEl) {
     const ck = parseCookies($("cookieInput").value);
     const pid = extractProjectIdFromInput($("cookieProj").value);
     $("cookieInput").value = ck;
@@ -1923,6 +2155,8 @@
       $("cookieProj").focus();
       return;
     }
+    const btn = (btnEl instanceof HTMLElement) ? btnEl : $("btnSaveCookie");
+    if (btn) setBtnState(btn, "loading", { label: "保存中…" });
     try {
       const r = await apiFetch("/api/cookie", {
         method: "POST",
@@ -1932,13 +2166,16 @@
       const d = await r.json().catch(() => ({}));
       if (r.ok) {
         $("cookieInput").value = "";
+        if (btn) flashBtnDone(btn, { label: "已保存" });
         showToast(d.message || "Studio Cookie 凭证已保存");
         loadRuntime();
         scheduleLabInspect();
       } else {
+        if (btn) setBtnState(btn, "idle");
         showToast(d.error || "保存 Cookie 失败，请核对 Cookie 格式与 Project ID 后重试。", { type: "error" });
       }
     } catch (e) {
+      if (btn) setBtnState(btn, "idle");
       showToast("无法连接服务器，Cookie 未保存，请检查网络后重试。", { type: "error" });
     }
   };
@@ -2001,6 +2238,7 @@
         <div class="key-row ${enabled ? "" : "disabled"}" data-key-uid="${uid}">
           <div class="key-row-top">
             <div class="key-main-group">
+              <span class="drag-handle" role="button" tabindex="0" aria-label="拖动排序 Express Key #${i + 1}" title="按住上下拖动调序" onkeydown="onKeyHandleKeydown(event, ${uid})">${DRAG_HANDLE_SVG}</span>
               <span class="pill primary num key-index-pill">#${i + 1}</span>
               <div class="key-input-wrap">
                 <input class="field-input k-key${useCssMask ? " k-key-masked" : ""}" type="text" name="ap2a_ek_${uid}" aria-label="Express API Key #${i + 1}" ${antiFillAttrs} value="${escHtml(keyDisplayVal)}"${useFallbackMask ? ` readonly data-masked="1" onclick="revealAndEditKey(${uid})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();revealAndEditKey(${uid});}" title="按回车或点击以明文编辑此 Key"` : ` onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229){event.preventDefault();this.blur();}"`} placeholder="粘贴 Express API Key…" onchange="onKeyFieldChange(${uid})" />
@@ -2014,7 +2252,9 @@
                 <input type="checkbox" class="k-enabled" aria-label="启用 Express Key #${i + 1}" ${enabled ? "checked" : ""} onchange="onKeyFieldChange(${uid})" />
                 <span class="switch-track" aria-hidden="true"></span>
               </span>
-              <button class="btn btn-ghost btn-sm" type="button" onclick="probeOneKey(${uid})">
+              <button class="btn-icon key-move-btn" type="button" data-move-dir="up" onclick="moveKeyRow(${uid}, -1)" ${i === 0 ? "disabled" : ""} aria-label="上移 Express Key #${i + 1}" title="上移">↑</button>
+              <button class="btn-icon key-move-btn" type="button" data-move-dir="down" onclick="moveKeyRow(${uid}, 1)" ${i === KEYS.length - 1 ? "disabled" : ""} aria-label="下移 Express Key #${i + 1}" title="下移">↓</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-probe-btn="1" onclick="probeOneKey(${uid}, this)">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 探测
               </button>
@@ -2045,8 +2285,99 @@
         </div>
       `;
     }).join("");
+    const M = getMotion();
+    if (M && typeof M.bindSortableList === "function") {
+      M.bindSortableList(box, {
+        itemSelector: ".key-row",
+        handleSelector: ".drag-handle",
+        getItemKey: (el) => el.dataset.keyUid || "",
+        onReorder: (fromIdx, toIdx, draggedEl) => {
+          let actualFrom = fromIdx;
+          if (draggedEl && draggedEl.dataset && draggedEl.dataset.keyUid) {
+            const uidIdx = findKeyIndexByUid(Number(draggedEl.dataset.keyUid));
+            if (uidIdx >= 0) actualFrom = uidIdx;
+          }
+          reorderKeyRows(actualFrom, toIdx, { flip: false });
+        }
+      });
+    }
     syncLabTargetOptions();
   }
+
+  function getSavedKeyOrderSig(list) {
+    return (list || [])
+      .filter((k) => k && String(k.key || "").trim())
+      .map((k) => `${k._uid}:${String(k.key).trim()}`)
+      .join("|");
+  }
+
+  function reorderKeyRows(fromIdx, toIdx, opts) {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= KEYS.length || toIdx >= KEYS.length) return false;
+    const movingRec = KEYS[fromIdx];
+    const isMovingEmpty = !movingRec || !String(movingRec.key || "").trim();
+    const beforeSavedSig = getSavedKeyOrderSig(KEYS);
+    const nextList = KEYS.slice();
+    const [moved] = nextList.splice(fromIdx, 1);
+    nextList.splice(toIdx, 0, moved);
+    const afterSavedSig = getSavedKeyOrderSig(nextList);
+    const savedOrderChanged = !isMovingEmpty && beforeSavedSig !== afterSavedSig;
+
+    const applyMove = () => {
+      KEYS = nextList;
+      renderKeys();
+    };
+
+    const box = $("keyPoolList");
+    const M = getMotion();
+    if (opts && opts.flip && M && typeof M.flipReorder === "function" && box && box.querySelector(".key-row")) {
+      M.flipReorder(box, ".key-row", (el) => el.dataset.keyUid || "", applyMove);
+    } else {
+      applyMove();
+    }
+
+    if (opts && opts.focusSelector) {
+      const targetEl = document.querySelector(opts.focusSelector);
+      if (targetEl && !targetEl.disabled) {
+        targetEl.focus();
+      } else if (opts.fallbackFocusSelector) {
+        const fbEl = document.querySelector(opts.fallbackFocusSelector);
+        if (fbEl && !fbEl.disabled) fbEl.focus();
+      }
+    }
+
+    if (savedOrderChanged) {
+      autoSaveExpressKeys("已调整 Key 顺序", { skipSync: true });
+    }
+    return true;
+  }
+
+  window.moveKeyRow = function (uid, delta) {
+    const fromIdx = findKeyIndexByUid(uid);
+    const step = delta < 0 ? -1 : 1;
+    const toIdx = fromIdx + step;
+    if (fromIdx < 0 || toIdx < 0 || toIdx >= KEYS.length) return;
+    const listEl = $("keyPoolList");
+    const keepFocus = Boolean(document.activeElement && listEl && listEl.contains(document.activeElement));
+    const dir = step < 0 ? "up" : "down";
+    const opp = step < 0 ? "down" : "up";
+    reorderKeyRows(fromIdx, toIdx, {
+      flip: true,
+      focusSelector: keepFocus ? `#keyPoolList [data-key-uid="${uid}"] .key-move-btn[data-move-dir="${dir}"]` : "",
+      fallbackFocusSelector: keepFocus ? `#keyPoolList [data-key-uid="${uid}"] .key-move-btn[data-move-dir="${opp}"]` : ""
+    });
+  };
+
+  window.onKeyHandleKeydown = function (ev, uid) {
+    if (!ev || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+    const fromIdx = findKeyIndexByUid(uid);
+    const toIdx = fromIdx + (ev.key === "ArrowUp" ? -1 : 1);
+    if (fromIdx < 0 || toIdx < 0 || toIdx >= KEYS.length) return;
+    ev.preventDefault();
+    reorderKeyRows(fromIdx, toIdx, {
+      flip: true,
+      focusSelector: `#keyPoolList [data-key-uid="${uid}"] .drag-handle`
+    });
+  };
 
   function syncKeysFromDom() {
     document.querySelectorAll("#keyPoolList [data-key-uid]").forEach((row) => {
@@ -2145,11 +2476,14 @@
 
   async function loadExpressKeys() {
     try {
+      const listEl = $("keyPoolList");
+      if (listEl && listEl.classList.contains("is-sorting")) return;
       const seqBefore = keysMutationSeq;
       const r = await apiFetch("/api/express-keys");
       if (!r.ok) return;
       const d = await r.json();
       if (seqBefore !== keysMutationSeq || keysSaveInFlight > 0) return;
+      if (listEl && listEl.classList.contains("is-sorting")) return;
       mergeServerKeys(d.keys || [], []);
     } catch (e) {}
   }
@@ -2157,8 +2491,10 @@
   async function loadExpressKeysQuiet() {
     try {
       if (keysSaveInFlight > 0) return;
+      const listEl = $("keyPoolList");
+      if (listEl && listEl.classList.contains("is-sorting")) return;
       const ae = document.activeElement;
-      if (ae && $("keyPoolList") && $("keyPoolList").contains(ae)) return;
+      if (ae && listEl && listEl.contains(ae)) return;
       const seqBefore = keysMutationSeq;
       syncKeysFromDom();
       const emptyRows = KEYS.filter((r) => !r.key);
@@ -2166,8 +2502,9 @@
       if (!r.ok) return;
       const d = await r.json();
       if (seqBefore !== keysMutationSeq || keysSaveInFlight > 0) return;
+      if (listEl && listEl.classList.contains("is-sorting")) return;
       const aeAfter = document.activeElement;
-      if (aeAfter && $("keyPoolList") && $("keyPoolList").contains(aeAfter)) return;
+      if (aeAfter && listEl && listEl.contains(aeAfter)) return;
       mergeServerKeys(d.keys || [], emptyRows);
     } catch (e) {}
   }
@@ -2232,14 +2569,18 @@
     });
   };
 
-  window.probeOneKey = async function (uid) {
+  window.probeOneKey = async function (uid, btnEl) {
     syncKeysFromDom();
     const rec = findKeyByUid(uid);
     if (!rec || !rec.key) { showToast("请先在该行填入 Express API Key。", { type: "error" }); return; }
+    const btn = (btnEl instanceof HTMLElement)
+      ? btnEl
+      : document.querySelector(`#keyPoolList [data-key-uid="${uid}"] [data-probe-btn]`);
     const targetKey = rec.key;
     const payload = cleanKeyPayload(KEYS);
     const mySeq = ++keysMutationSeq;
     if (keysProbeRefreshTimer) { clearTimeout(keysProbeRefreshTimer); keysProbeRefreshTimer = null; }
+    if (btn) setBtnState(btn, "loading", { label: "探测中…" });
     showToast("正在保存并探测归属项目…");
     const run = async () => {
       keysSaveInFlight++;
@@ -2250,17 +2591,41 @@
           body: JSON.stringify({ key: targetKey, force: true, keys: payload })
         });
         const d = await r.json().catch(() => ({}));
-        if (mySeq !== keysMutationSeq) return;
-        if (!r.ok) { showToast(d.error || "探测失败，请稍后重试。", { type: "error" }); return; }
+        if (mySeq !== keysMutationSeq) {
+          if (btn && document.contains(btn)) setBtnState(btn, "idle");
+          return;
+        }
+        if (!r.ok) {
+          const errBtn = (btn && document.contains(btn))
+            ? btn
+            : document.querySelector(`#keyPoolList [data-key-uid="${uid}"] [data-probe-btn]`);
+          if (errBtn) setBtnState(errBtn, "error", { label: "探测失败", duration: 1800 });
+          showToast(d.error || "探测失败，请稍后重试。", { type: "error" });
+          return;
+        }
         const res = (d.results || [])[0] || {};
         const emptyRows = KEYS.filter((item) => !item.key);
         mergeServerKeys(d.keys || [], emptyRows);
         const hit = KEYS.find((x) => x.key === targetKey);
         if (hit) { hit._msg = res.message || ""; hit._msg_ok = Boolean(res.ok); }
         renderKeys();
-        if (res.ok) showToast(`探测完成：${res.project_id || "已识别"}`);
-        else showToast(`Key 已保存，但自动探测未识别项目：${res.message || "请手动填写 Project ID"}`, { type: "error" });
+        const hitUid = (hit && hit._uid) ? hit._uid : uid;
+        const liveBtn = document.querySelector(`#keyPoolList [data-key-uid="${hitUid}"] [data-probe-btn]`);
+        if (res.ok) {
+          if (liveBtn) flashBtnDone(liveBtn, { label: "已探测" });
+          showToast(`探测完成：${res.project_id || "已识别"}`);
+        } else {
+          if (liveBtn) setBtnState(liveBtn, "error", { label: "探测失败", duration: 1800 });
+          showToast(`Key 已保存，但自动探测未识别项目：${res.message || "请手动填写 Project ID"}`, { type: "error" });
+        }
       } catch (e) {
+        const errBtn = (btn && document.contains(btn))
+          ? btn
+          : document.querySelector(`#keyPoolList [data-key-uid="${uid}"] [data-probe-btn]`);
+        if (errBtn) {
+          if (mySeq === keysMutationSeq) setBtnState(errBtn, "error", { label: "探测失败", duration: 1800 });
+          else setBtnState(errBtn, "idle");
+        }
         if (mySeq === keysMutationSeq) showToast("无法连接服务器，探测未完成，请检查网络后重试。", { type: "error" });
       } finally {
         keysSaveInFlight--;
@@ -2271,12 +2636,14 @@
     return chained;
   };
 
-  window.probeAllKeys = async function () {
+  window.probeAllKeys = async function (btnEl) {
     syncKeysFromDom();
     const payload = cleanKeyPayload(KEYS);
     if (!payload.length) { showToast("请先至少添加一把 Express API Key。", { type: "error" }); return; }
+    const btn = (btnEl instanceof HTMLElement) ? btnEl : $("btnProbeAllKeys");
     const mySeq = ++keysMutationSeq;
     if (keysProbeRefreshTimer) { clearTimeout(keysProbeRefreshTimer); keysProbeRefreshTimer = null; }
+    if (btn) setBtnState(btn, "loading", { label: "探测中…" });
     showToast("正在保存并探测全部 Key…");
     const run = async () => {
       keysSaveInFlight++;
@@ -2287,8 +2654,15 @@
           body: JSON.stringify({ all: true, force: true, keys: payload })
         });
         const d = await r.json().catch(() => ({}));
-        if (mySeq !== keysMutationSeq) return;
-        if (!r.ok) { showToast(d.error || "批量探测失败，请稍后重试。", { type: "error" }); return; }
+        if (mySeq !== keysMutationSeq) {
+          if (btn) setBtnState(btn, "idle");
+          return;
+        }
+        if (!r.ok) {
+          if (btn) setBtnState(btn, "error", { label: "探测失败", duration: 1800 });
+          showToast(d.error || "批量探测失败，请稍后重试。", { type: "error" });
+          return;
+        }
         const results = d.results || [];
         const emptyRows = KEYS.filter((item) => !item.key);
         mergeServerKeys(d.keys || [], emptyRows);
@@ -2297,8 +2671,17 @@
           if (hit) { hit._msg = res.message || ""; hit._msg_ok = Boolean(res.ok); }
         });
         renderKeys();
-        showToast(`已完成探测：成功 ${results.filter((x) => x.ok).length} / ${results.length}`);
+        const okCount = results.filter((x) => x.ok).length;
+        if (btn) {
+          if (okCount > 0) flashBtnDone(btn, { label: "已探测" });
+          else setBtnState(btn, "error", { label: "探测失败", duration: 1800 });
+        }
+        showToast(`已完成探测：成功 ${okCount} / ${results.length}`);
       } catch (e) {
+        if (btn) {
+          if (mySeq === keysMutationSeq) setBtnState(btn, "error", { label: "探测失败", duration: 1800 });
+          else setBtnState(btn, "idle");
+        }
         if (mySeq === keysMutationSeq) showToast("无法连接服务器，批量探测失败，请检查网络后重试。", { type: "error" });
       } finally {
         keysSaveInFlight--;
@@ -2396,7 +2779,10 @@
     if (!panel || !picker || !listBox) return;
 
     const enabled = Boolean(getElVal("express_location_fallback_enabled"));
-    panel.classList.toggle("is-hidden", !enabled);
+    panel.classList.remove("is-hidden");
+    panel.classList.toggle("open", enabled);
+    panel.setAttribute("aria-hidden", enabled ? "false" : "true");
+    setElInert(panel, !enabled);
 
     const primaryLoc = String(getElVal("express_location") || "").trim();
     const { groups, labelMap } = getExpressRegionMeta();
@@ -2432,7 +2818,7 @@
     let html = `
       <div class="loc-fb-item is-primary">
         <span class="loc-fb-badge is-primary">主</span>
-        <span class="loc-fb-name" translate="no">${escHtml(primaryLabel)}</span>
+        <span class="loc-fb-name" translate="no" title="${escHtml(primaryLabel)}">${escHtml(primaryLabel)}</span>
         <span class="loc-fb-tag">第 1 圈优先</span>
       </div>
     `;
@@ -2444,9 +2830,10 @@
         const lbl = labelMap[loc] || loc;
         const dupPrimary = Boolean(primaryLoc && loc === primaryLoc);
         return `
-          <div class="loc-fb-item">
+          <div class="loc-fb-item" data-loc-val="${escHtml(loc)}">
+            <span class="drag-handle" aria-hidden="true" title="按住上下拖动调序">${DRAG_HANDLE_SVG}</span>
             <span class="loc-fb-badge num">${idx + 1}</span>
-            <span class="loc-fb-name" translate="no">${escHtml(lbl)}</span>
+            <span class="loc-fb-name" translate="no" title="${escHtml(lbl)}">${escHtml(lbl)}</span>
             ${dupPrimary ? `<span class="loc-fb-tag is-warn">同主区域·自动跳过</span>` : ""}
             <span class="loc-fb-actions">
               <button type="button" class="loc-fb-btn" onclick="moveFallbackLocation(${idx}, -1)" ${idx === 0 ? "disabled" : ""} aria-label="上移 ${escHtml(loc)}" title="上移">↑</button>
@@ -2458,6 +2845,21 @@
       }).join("");
     }
     listBox.innerHTML = html;
+    const M = getMotion();
+    if (M && typeof M.bindSortableList === "function") {
+      M.bindSortableList(listBox, {
+        itemSelector: ".loc-fb-item:not(.is-primary)",
+        handleSelector: ".drag-handle",
+        getItemKey: (el) => el.dataset.locVal || "",
+        onReorder: (fromIdx, toIdx) => {
+          if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= LOC_FALLBACKS.length || toIdx >= LOC_FALLBACKS.length) return;
+          const [moved] = LOC_FALLBACKS.splice(fromIdx, 1);
+          LOC_FALLBACKS.splice(toIdx, 0, moved);
+          renderLocFallbackUI();
+          window.onParamChange();
+        }
+      });
+    }
   }
 
   window.onExpressLocationChange = function () {
@@ -2490,7 +2892,15 @@
     const tmp = LOC_FALLBACKS[idx];
     LOC_FALLBACKS[idx] = LOC_FALLBACKS[target];
     LOC_FALLBACKS[target] = tmp;
-    renderLocFallbackUI();
+    const listBox = $("locFallbackList");
+    const M = getMotion();
+    if (M && typeof M.flipReorder === "function" && listBox && listBox.querySelector(".loc-fb-item:not(.is-primary)")) {
+      M.flipReorder(listBox, ".loc-fb-item:not(.is-primary)", (el) => el.dataset.locVal || "", () => {
+        renderLocFallbackUI();
+      });
+    } else {
+      renderLocFallbackUI();
+    }
     window.onParamChange();
   };
 
@@ -2581,7 +2991,11 @@
   }
 
   function applyScopeToForm(scope, skipUrl) {
+    const scopeChanged = scope !== currentScope;
     currentScope = scope;
+    if (scopeChanged && $("btnScopeSave")) {
+      setBtnState($("btnScopeSave"), "idle");
+    }
     const isGlobal = scope === "__global__";
     const cap = isGlobal ? null : (CAPS[scope] || null);
     const saved = getSavedScopeModel(scope);
@@ -2594,7 +3008,8 @@
     $("scopeSelect").value = scope;
     $("ovBadge").classList.toggle("is-hidden", !hasOv);
     $("btnScopeClear").classList.toggle("is-hidden", isGlobal);
-    $("btnScopeSaveText").textContent = isGlobal ? "保存为全局默认" : "保存为该模型专属";
+    const saveTxtEl = $("btnScopeSaveText");
+    if (saveTxtEl) saveTxtEl.textContent = isGlobal ? "保存为全局默认" : "保存为该模型专属";
     $("scopeHintText").textContent = isGlobal
       ? "当前编辑：所有未单独定制（无 ★）模型的全局默认参数"
       : (hasOv ? `当前编辑：${scope} 的专属覆盖参数（★ 已激活）` : `当前编辑：${scope}（继承全局默认，点保存可创建专属覆盖）`);
@@ -2698,13 +3113,56 @@
     `;
   }
 
+  let dirtyBarHoldTimer = 0;
+
+  function clearDirtyBarHold() {
+    if (dirtyBarHoldTimer) {
+      clearTimeout(dirtyBarHoldTimer);
+      dirtyBarHoldTimer = 0;
+    }
+  }
+
+  function holdDirtyBarForDone(btn) {
+    clearDirtyBarHold();
+    const wrap = $("dirtyBarWrap");
+    if (wrap) {
+      wrap.classList.add("show");
+      wrap.setAttribute("aria-hidden", "false");
+      setElInert(wrap, false);
+    }
+    document.body.classList.add("has-dirty-bar");
+    if ($("dirtyBarText")) $("dirtyBarText").textContent = "配置已保存";
+    if (btn) flashBtnDone(btn, { label: "已保存", duration: 900 });
+    dirtyBarHoldTimer = setTimeout(() => {
+      dirtyBarHoldTimer = 0;
+      refreshDirtyState();
+    }, 650);
+  }
+
   function refreshDirtyState() {
     const diff = countDirtyDiffs();
     const isParamsActive = $("panel-params").classList.contains("active");
     const wrap = $("dirtyBarWrap");
+    if (!wrap) return;
+    if (diff > 0) {
+      clearDirtyBarHold();
+      const dirtyBtn = $("btnDirtySave");
+      if (dirtyBtn && dirtyBtn.classList.contains("btn-state-done")) {
+        setBtnState(dirtyBtn, "idle");
+      }
+    } else if (dirtyBarHoldTimer && isParamsActive) {
+      wrap.classList.add("show");
+      wrap.setAttribute("aria-hidden", "false");
+      setElInert(wrap, false);
+      document.body.classList.add("has-dirty-bar");
+      return;
+    }
+    if (!isParamsActive) clearDirtyBarHold();
     const show = diff > 0 && isParamsActive;
-    $("dirtyBarText").textContent = `检测到 ${diff} 项未保存的配置改动`;
+    if ($("dirtyBarText")) $("dirtyBarText").textContent = `${diff} 项改动未保存`;
     wrap.classList.toggle("show", show);
+    wrap.setAttribute("aria-hidden", show ? "false" : "true");
+    setElInert(wrap, !show);
     document.body.classList.toggle("has-dirty-bar", show);
   }
 
@@ -2762,22 +3220,41 @@
     };
   }
 
-  window.saveParams = async function (targetMode) {
+  function resolveSaveParamsBtn(mode, btnEl) {
+    if (btnEl instanceof HTMLElement) return btnEl;
+    if (mode === "global") return $("btnGlobalSave");
+    if (mode === "model") return $("btnScopeSave");
+    const dirtyWrap = $("dirtyBarWrap");
+    if (dirtyWrap && dirtyWrap.classList.contains("show") && $("btnDirtySave")) {
+      return $("btnDirtySave");
+    }
+    return paramsSubMode === "global" ? $("btnGlobalSave") : $("btnScopeSave");
+  }
+
+  window.saveParams = async function (targetMode, btnEl) {
     const mode = targetMode || "all";
+    const btn = resolveSaveParamsBtn(mode, btnEl);
+    const isDirtyBarSave = Boolean(btn && btn.id === "btnDirtySave");
     const modelPatch = collectModelPatch();
     const infraPatch = collectGlobalInfraPatch();
     const mDirty = countModelDirty();
     const gDirty = countGlobalDirty();
+    if (btn) setBtnState(btn, "loading", { label: "保存中…" });
     try {
       if (mode === "global") {
         const r = await apiFetch("/api/settings", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(infraPatch)
         });
-        if (!r.ok) { showToast("保存全局基础设施设置失败，请检查数值范围后重试。", { type: "error" }); return false; }
+        if (!r.ok) {
+          if (btn) setBtnState(btn, "idle");
+          showToast("保存全局基础设施设置失败，请检查数值范围后重试。", { type: "error" });
+          return false;
+        }
         GLOBAL_SETTINGS = await r.json();
         applyGlobalToForm();
         updateLivePipeline();
         refreshDirtyState();
+        if (btn) flashBtnDone(btn, { label: "已保存" });
         showToast("全局基础设施设置已保存");
         scheduleLabInspect();
         return true;
@@ -2788,19 +3265,29 @@
           const r = await apiFetch("/api/settings", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(modelPatch)
           });
-          if (!r.ok) { showToast("保存全局默认参数失败，请稍后重试。", { type: "error" }); return false; }
+          if (!r.ok) {
+            if (btn) setBtnState(btn, "idle");
+            showToast("保存全局默认参数失败，请稍后重试。", { type: "error" });
+            return false;
+          }
           GLOBAL_SETTINGS = await r.json();
           applyScopeToForm("__global__", true);
+          if (btn) flashBtnDone(btn, { label: "已保存" });
           showToast("全局默认模型参数已保存");
         } else {
           const rm = await apiFetch("/api/model-overrides/" + encodeURIComponent(currentScope), {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(modelPatch)
           });
           const dm = await rm.json().catch(() => ({}));
-          if (!rm.ok) { showToast("保存模型专属参数失败，请稍后重试。", { type: "error" }); return false; }
+          if (!rm.ok) {
+            if (btn) setBtnState(btn, "idle");
+            showToast("保存模型专属参数失败，请稍后重试。", { type: "error" });
+            return false;
+          }
           OVERRIDES[currentScope] = dm.override || modelPatch;
           fillModelSelects();
           applyScopeToForm(currentScope, true);
+          if (btn) flashBtnDone(btn, { label: "已保存" });
           showToast(`已保存 ${currentScope} 的专属参数`);
         }
         scheduleLabInspect();
@@ -2813,10 +3300,16 @@
         const r = await apiFetch("/api/settings", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
         });
-        if (!r.ok) { showToast("保存全局配置失败，请稍后重试。", { type: "error" }); return false; }
+        if (!r.ok) {
+          if (btn) setBtnState(btn, "idle");
+          showToast("保存全局配置失败，请稍后重试。", { type: "error" });
+          return false;
+        }
         GLOBAL_SETTINGS = await r.json();
+        if (isDirtyBarSave) holdDirtyBarForDone(btn);
         applyGlobalToForm();
         applyScopeToForm("__global__", true);
+        if (!isDirtyBarSave && btn) flashBtnDone(btn, { label: "已保存" });
         showToast("全局配置已保存");
       } else {
         const savedParts = [];
@@ -2824,7 +3317,11 @@
           const rg = await apiFetch("/api/settings", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(infraPatch)
           });
-          if (!rg.ok) { showToast("保存全局基础设施设置失败，请稍后重试。", { type: "error" }); return false; }
+          if (!rg.ok) {
+            if (btn) setBtnState(btn, "idle");
+            showToast("保存全局基础设施设置失败，请稍后重试。", { type: "error" });
+            return false;
+          }
           GLOBAL_SETTINGS = await rg.json();
           applyGlobalToForm();
           savedParts.push("全局基础设施设置");
@@ -2834,20 +3331,32 @@
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(modelPatch)
           });
           const dm = await rm.json().catch(() => ({}));
-          if (!rm.ok) { showToast("保存模型专属参数失败，请稍后重试。", { type: "error" }); return false; }
+          if (!rm.ok) {
+            if (btn) setBtnState(btn, "idle");
+            showToast("保存模型专属参数失败，请稍后重试。", { type: "error" });
+            return false;
+          }
           OVERRIDES[currentScope] = dm.override || modelPatch;
           fillModelSelects();
-          applyScopeToForm(currentScope, true);
           savedParts.push(`${currentScope} 专属参数`);
+          if (isDirtyBarSave) holdDirtyBarForDone(btn);
+          applyScopeToForm(currentScope, true);
         } else {
+          if (isDirtyBarSave && savedParts.length) holdDirtyBarForDone(btn);
           updateLivePipeline();
           refreshDirtyState();
+        }
+        if (isDirtyBarSave) {
+          if (!savedParts.length && btn) setBtnState(btn, "idle");
+        } else if (btn) {
+          flashBtnDone(btn, { label: "已保存" });
         }
         showToast(savedParts.length ? `已保存：${savedParts.join(" 与 ")}` : "当前没有需要保存的改动");
       }
       scheduleLabInspect();
       return true;
     } catch (e) {
+      if (btn) setBtnState(btn, "idle");
       showToast("无法连接服务器，配置尚未保存，请检查网络后重试。", { type: "error" });
       return false;
     }
@@ -2881,6 +3390,7 @@
   };
 
   window.discardParams = function () {
+    clearDirtyBarHold();
     applyGlobalToForm();
     applyScopeToForm(currentScope, true);
     showToast("已撤销未保存的修改");
@@ -2895,6 +3405,7 @@
     $("subParamGlobalBtn").setAttribute("aria-selected", isGlobal ? "true" : "false");
     $("paramsSubModel").classList.toggle("is-hidden", isGlobal);
     $("paramsSubGlobal").classList.toggle("is-hidden", !isGlobal);
+    syncSegFor($("subParamModelBtn"));
     if (currentTab === "params" && typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
   };
@@ -2902,6 +3413,7 @@
   function openDirtyModal() {
     const dlg = $("dirtyModal");
     if (!dlg) return;
+    if ($("btnDirtyModalSave")) setBtnState($("btnDirtyModalSave"), "idle");
     dirtyTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (typeof dlg.showModal === "function") {
       if (!dlg.open) dlg.showModal();
@@ -2929,6 +3441,7 @@
       if (typeof dlg.close === "function" && dlg.open) dlg.close();
       dlg.classList.remove("open");
     }
+    if ($("btnDirtyModalSave")) setBtnState($("btnDirtyModalSave"), "idle");
     if (dirtyTriggerEl && document.contains(dirtyTriggerEl)) dirtyTriggerEl.focus();
     dirtyTriggerEl = null;
   };
@@ -2936,16 +3449,19 @@
   if ($("dirtyModal")) {
     $("dirtyModal").addEventListener("close", () => {
       pendingAction = null;
+      if ($("btnDirtyModalSave")) setBtnState($("btnDirtyModalSave"), "idle");
       if (dirtyTriggerEl && document.contains(dirtyTriggerEl)) dirtyTriggerEl.focus();
       dirtyTriggerEl = null;
     });
   }
 
-  window.confirmDirtyAction = async function (shouldSave) {
+  window.confirmDirtyAction = async function (shouldSave, btnEl) {
     if (shouldSave) {
-      const ok = await window.saveParams("all");
+      const saveBtn = (btnEl instanceof HTMLElement) ? btnEl : $("btnDirtyModalSave");
+      const ok = await window.saveParams("all", saveBtn);
       if (!ok) return;
     } else {
+      clearDirtyBarHold();
       applyGlobalToForm();
       applyScopeToForm(currentScope, true);
     }
@@ -2958,6 +3474,8 @@
     const drawer = $(id);
     if (!drawer) return;
     const open = drawer.classList.toggle("open");
+    drawer.setAttribute("aria-hidden", open ? "false" : "true");
+    setElInert(drawer, !open);
     btn.classList.toggle("open", open);
     btn.setAttribute("aria-expanded", open ? "true" : "false");
   };
@@ -3101,11 +3619,16 @@
     $("labStreamNo").classList.toggle("active", !labStream);
     $("labStreamYes").setAttribute("aria-pressed", labStream ? "true" : "false");
     $("labStreamNo").setAttribute("aria-pressed", !labStream ? "true" : "false");
+    syncSegFor($("labStreamYes"));
     scheduleLabInspect();
   };
 
   window.toggleLabOptional = function () {
-    const open = $("labOptionalArea").classList.toggle("open");
+    const area = $("labOptionalArea");
+    if (!area) return;
+    const open = area.classList.toggle("open");
+    area.setAttribute("aria-hidden", open ? "false" : "true");
+    setElInert(area, !open);
     if ($("labOptToggle")) $("labOptToggle").setAttribute("aria-expanded", open ? "true" : "false");
   };
 
@@ -3123,6 +3646,7 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
+    syncSegFor(document.querySelector("[data-labview]"));
     document.querySelectorAll(".lab-subpanel").forEach((p) => p.classList.remove("active"));
     const panel = $("labView-" + view);
     if (panel) panel.classList.add("active");
@@ -3502,10 +4026,13 @@
     $("logsSubTermBtn").setAttribute("aria-selected", !isRec ? "true" : "false");
     $("logsSubRecords").classList.toggle("is-hidden", !isRec);
     $("logsSubTerminal").classList.toggle("is-hidden", isRec);
+    syncSegFor($("logsSubTermBtn"));
     syncMobileTermLock();
     if (currentTab === "logs" && typeof T.setSceneTab === "function") T.setSceneTab(getCurrentSceneKey());
     if (!skipUrl) syncUrlHash();
     if (isRec) {
+      syncSegFor($("fltRecAll"), { instant: true });
+      requestAnimationFrame(() => syncSegFor($("fltRecAll"), { instant: true }));
       if (recordsDirty || !recordsLoadedOnce) fetchRecords({ reset: true });
     } else {
       window.renderTerminal();
@@ -3521,6 +4048,7 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
+    syncSegFor($("fltRecAll"));
     fetchRecords({ reset: true });
   };
 
@@ -3537,6 +4065,7 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-pressed", on ? "true" : "false");
     });
+    syncSegFor($("fltRecAll"));
     if ($("recModelFilter")) $("recModelFilter").value = "";
     fetchRecords({ reset: true });
   };
@@ -3741,6 +4270,7 @@
       $("fltRecAll").textContent = `全部 (${scopeTot})`;
       $("fltRecOk").textContent = `成功 (${okc})`;
       $("fltRecErr").textContent = `失败 (${errc})`;
+      syncSegFor($("fltRecAll"));
       $("recAvgTtft").textContent = d.avg_ttft != null ? `平均首字 ${Number(d.avg_ttft).toFixed(2)}s` : "平均首字 —";
       $("recAvgTps").textContent = d.avg_tps != null ? `平均速度 ${Number(d.avg_tps).toFixed(1)} tok/s` : "平均速度 —";
       $("recAvgCache").textContent = d.avg_cache_pct != null ? `平均缓存 ${Number(d.avg_cache_pct).toFixed(1)}%` : "平均缓存 —";
@@ -3805,13 +4335,11 @@
   let termPendingLines = [];
   let termDomSynced = false;
   let sseStatus = "connecting"; // "open" | "connecting" | "error"
-  let termMatchCount = 0;
 
   function updateTerminalTelemetry() {
     const dot = $("termSseDot");
     const st = $("termSseState");
     const cnt = $("termLineCount");
-    const q = ($("termSearch") ? $("termSearch").value : "").trim();
     if (dot) {
       dot.className = "term-sse-dot" + (sseStatus === "open" ? "" : (sseStatus === "error" ? " is-error" : " is-connecting"));
     }
@@ -3828,9 +4356,7 @@
     const pack = labelMap[currentTheme] || labelMap["sky-day"];
     if (st) st.textContent = pack[sseStatus] || pack.connecting;
     if (cnt) {
-      cnt.textContent = q
-        ? `匹配 ${termMatchCount} / ${LOG_RAW_LINES.length} 行`
-        : `${LOG_RAW_LINES.length} / ${TERM_MAX_LINES} 行`;
+      cnt.textContent = `${LOG_RAW_LINES.length} / ${TERM_MAX_LINES} 行`;
     }
   }
 
@@ -3917,36 +4443,10 @@
     return btn;
   }
 
-  function highlightTerminalMatches(box, query) {
-    if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight !== "function") return;
-    CSS.highlights.delete("term-match");
-    if (!query || !box) return;
-    const ranges = [];
-    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
-    const qLen = query.length;
-    let node = walker.nextNode();
-    while (node && ranges.length < 400) {
-      const text = (node.nodeValue || "").toLowerCase();
-      let pos = 0;
-      while (pos < text.length && ranges.length < 400) {
-        const idx = text.indexOf(query, pos);
-        if (idx === -1) break;
-        const r = new Range();
-        r.setStart(node, idx);
-        r.setEnd(node, idx + qLen);
-        ranges.push(r);
-        pos = idx + qLen;
-      }
-      node = walker.nextNode();
-    }
-    if (ranges.length) CSS.highlights.set("term-match", new Highlight(...ranges));
-  }
-
   function flushIncrementalTerminalLines() {
     const box = $("terminalBox");
     if (!box) return;
-    const q = ($("termSearch") ? $("termSearch").value : "").trim().toLowerCase();
-    if (!termDomSynced || q) {
+    if (!termDomSynced) {
       termPendingLines = [];
       window.renderTerminal();
       return;
@@ -3974,7 +4474,6 @@
       box.removeChild(box.firstElementChild);
     }
 
-    termMatchCount = LOG_RAW_LINES.length;
     updateTerminalTelemetry();
 
     const termVisible = !$("logsSubTerminal").classList.contains("is-hidden");
@@ -3989,30 +4488,22 @@
     const box = $("terminalBox");
     if (!box) return;
     termPendingLines = [];
-    const q = ($("termSearch") ? $("termSearch").value : "").trim().toLowerCase();
-    const filtered = [];
-    LOG_RAW_LINES.forEach((raw) => {
-      if (!q || raw.toLowerCase().includes(q)) filtered.push(raw);
-    });
-    termMatchCount = filtered.length;
     updateTerminalTelemetry();
 
     const prevScrollTop = box.scrollTop;
     holdProgScrollGuard();
-    if (!filtered.length) {
-      if (typeof CSS !== "undefined" && CSS.highlights) CSS.highlights.delete("term-match");
-      box.innerHTML = `<div class="muted-note" style="padding:12px;">${LOG_RAW_LINES.length ? "没有匹配的日志行。" : "等待实时日志流接入…"}</div>`;
-      termDomSynced = !q;
+    if (!LOG_RAW_LINES.length) {
+      box.innerHTML = `<div class="muted-note" style="padding:12px;">等待实时日志流接入…</div>`;
+      termDomSynced = true;
       return;
     }
     const frag = document.createDocumentFragment();
-    for (let i = 0; i < filtered.length; i++) {
-      frag.appendChild(createLogLineButton(filtered[i]));
+    for (let i = 0; i < LOG_RAW_LINES.length; i++) {
+      frag.appendChild(createLogLineButton(LOG_RAW_LINES[i]));
     }
     box.textContent = "";
     box.appendChild(frag);
-    termDomSynced = !q;
-    highlightTerminalMatches(box, q);
+    termDomSynced = true;
 
     const termVisible = !$("logsSubTerminal").classList.contains("is-hidden");
     if (termAutoscroll && termVisible) {
@@ -4026,22 +4517,13 @@
     const sel = window.getSelection ? window.getSelection().toString() : "";
     if (sel && sel.length > 0) return;
     if (!raw) return;
-    try {
-      await navigator.clipboard.writeText(raw);
-      showToast("已复制该条日志");
-    } catch (e) { showToast("复制失败，请手动选中文本复制。", { type: "error" }); }
+    const ok = await copyTextWithFallback(raw);
+    if (ok) showToast("已复制该条日志");
+    else showToast("复制失败，请手动选中文本复制。", { type: "error" });
   }
 
   window.copySingleLog = async function (idx) {
     return copyRawLogLine(LOG_RAW_LINES[idx] || "");
-  };
-
-  window.copyAllLogs = async function () {
-    if (!LOG_RAW_LINES.length) { showToast("当前没有可复制的日志"); return; }
-    try {
-      await navigator.clipboard.writeText(LOG_RAW_LINES.join("\n"));
-      showToast(`已复制全部 ${LOG_RAW_LINES.length} 条日志`);
-    } catch (e) { showToast("复制失败，请检查浏览器剪贴板权限。", { type: "error" }); }
   };
 
   window.toggleTermPause = function () {
@@ -4187,6 +4669,8 @@
       if (!$("channelSubTest").classList.contains("is-hidden")) refreshLabInspector();
     }
     window.scrollTo({ top: 0, behavior: "instant" });
+    syncAllSegs({ instant: true });
+    requestAnimationFrame(() => syncAllSegs({ instant: true }));
   }
 
   function switchTab(tab) {
@@ -4237,12 +4721,14 @@
     applyStateFromHash();
   });
 
-  async function copyEndpoint() {
+  async function copyEndpoint(ev) {
+    const btn = (ev && ev.currentTarget instanceof HTMLElement) ? ev.currentTarget : null;
     const url = window.location.origin + "/v1";
-    try {
-      await navigator.clipboard.writeText(url);
+    const ok = await copyTextWithFallback(url);
+    if (ok) {
+      if (btn) flashBtnDone(btn, { label: "已复制" });
       showToast("已复制接口地址：" + url);
-    } catch (e) {
+    } else {
       showToast("接口地址：" + url);
     }
   }
@@ -4260,6 +4746,9 @@
   initTablistKeyboard();
   renderThemePickers();
   applyStateFromHash();
+  const M_BOOT = getMotion();
+  if (M_BOOT && typeof M_BOOT.initSegmentedControls === "function") M_BOOT.initSegmentedControls();
+  if (M_BOOT && typeof M_BOOT.initGlassMicroLight === "function") M_BOOT.initGlassMicroLight();
   fetchStats();
   fetchLive();
   loadRuntime();

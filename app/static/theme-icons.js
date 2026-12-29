@@ -85,6 +85,24 @@
         <path d="M12.2 16.2h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
         <circle cx="6.2" cy="6.6" r="0.8" fill="#10B981"/>
       </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.2" y="4" width="17.6" height="16" rx="4" fill="rgba(14,165,233,0.15)" stroke="currentColor" stroke-width="1.8"/>
+        <circle cx="8.8" cy="9.2" r="1.7" fill="rgba(16,185,129,0.32)" stroke="currentColor" stroke-width="1.4"/>
+        <path d="M4.5 17.6l4.6-4.4 3.2 2.8 3.5-3.8 3.8 4.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M6.4 6.2h4.2" stroke="#ffffff" stroke-width="1.1" stroke-linecap="round" opacity="0.85"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.4" fill="rgba(14,165,233,0.15)" stroke="currentColor" stroke-width="1.8"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.4" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M3.8 12h16.4M5.4 8.2h13.2M5.4 15.8h13.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        <circle cx="15.8" cy="8.2" r="1.3" fill="#10B981"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2.8" fill="rgba(16,185,129,0.18)" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M3.5 3.5l4.2 4.2M7.7 4.2v3.5H4.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 20.5l-4.2-4.2M16.3 19.8v-3.5h3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 3.5l-4.2 4.2M16.3 4.2v3.5h3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>
+      </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="3.5" y="4.5" width="17" height="15" rx="4.5" fill="rgba(14,165,233,0.14)" stroke="currentColor" stroke-width="1.8"/>
         <path d="M6.2 12.2h3l1.6-3.6 2.3 6.8 1.6-3.2h3.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -177,6 +195,22 @@
         <path d="M7.8 10l2.5 2-2.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M12 14h4.2" stroke="#AD4A41" stroke-width="1.6" stroke-linecap="round"/>
       </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.5" y="4" width="17" height="16" rx="1.8" fill="rgba(42,102,82,0.08)" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="8.6" cy="9" r="1.5" fill="#AD4A41"/>
+        <path d="M4.6 17.5l4.4-4.6 3.1 2.7 3.6-4.1 3.7 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="rgba(42,102,82,0.08)" stroke="currentColor" stroke-width="1.6"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.2" stroke="currentColor" stroke-width="1.35"/>
+        <path d="M3.8 12h16.4M5.6 8.3h12.8M5.6 15.7h12.8" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>
+        <circle cx="15.4" cy="8.4" r="1.2" fill="#AD4A41"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="1.4" fill="rgba(42,102,82,0.10)" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M3.5 3.5l4.2 4.2M7.7 4.2v3.5H4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 20.5l-4.2-4.2M16.3 19.8v-3.5h3.5" stroke="#AD4A41" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="4" y="4" width="16" height="16" rx="1.8" fill="rgba(42,102,82,0.08)" stroke="currentColor" stroke-width="1.6"/>
         <path d="M6.5 12.2h2.8l1.6-3.4 2.2 6.4 1.6-3h2.8" stroke="#AD4A41" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -261,6 +295,22 @@
         <path d="M12 14.5h4.5" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>
         <circle cx="17.5" cy="7.5" r="1" fill="#FF476C"/>
       </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3" y="4" width="18" height="16" rx="2.2" fill="#FFD43B" stroke="#1A1726" stroke-width="2"/>
+        <circle cx="8.6" cy="9" r="1.8" fill="#FF476C" stroke="#1A1726" stroke-width="1.6"/>
+        <path d="M3.8 18.8l5-5.2 3.2 2.8 3.6-4.2 4.6 5.4V18.8z" fill="#34D399" stroke="#1A1726" stroke-width="1.8" stroke-linejoin="round"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="#34D399" stroke="#1A1726" stroke-width="2"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.2" fill="#FFD43B" fill-opacity="0.55" stroke="#1A1726" stroke-width="1.8"/>
+        <path d="M3.8 12h16.4" stroke="#1A1726" stroke-width="2"/>
+        <circle cx="15.8" cy="8.2" r="1.5" fill="#2450E3"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="7" y="7" width="10" height="10" rx="1.6" fill="#FFD43B" stroke="#1A1726" stroke-width="2"/>
+        <path d="M3.2 3.2l4.4 4.4M7.8 3.8v4h-4" stroke="#2450E3" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.8 20.8l-4.4-4.4M16.2 20.2v-4h4" stroke="#FF476C" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="#FFFFFF" stroke="#1A1726" stroke-width="2"/>
         <path d="M6 12.2h3l1.5-3.6 2.2 6.8 1.6-3.2H18" stroke="#2450E3" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
@@ -344,6 +394,22 @@
         <path d="M8 9.8l2.8 2.2-2.8 2.2" stroke="#5EEAD4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M12.5 14.2h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
       </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.5" y="4.2" width="17" height="15.6" rx="2.2" fill="rgba(86,204,242,0.08)" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="8.6" cy="9.2" r="1.5" fill="#5EEAD4"/>
+        <path d="M4.6 17.4l4.5-4.4 3 2.6 3.7-4.1 3.6 4.4" stroke="#94B8E6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" stroke="currentColor" stroke-width="1.5"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.2" stroke="#94B8E6" stroke-width="1.35"/>
+        <path d="M3.8 12h16.4M5.6 8.3h12.8M5.6 15.7h12.8" stroke="#94B8E6" stroke-width="1.2" stroke-linecap="round"/>
+        <circle cx="15.8" cy="8.3" r="1.3" fill="#5EEAD4"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="1.6" fill="rgba(86,204,242,0.10)" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M3.5 3.5l4.2 4.2M7.7 4.2v3.5H4.2" stroke="#5EEAD4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 20.5l-4.2-4.2M16.3 19.8v-3.5h3.5" stroke="#5EEAD4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M6.5 4.5H4v3M17.5 4.5H20v3M6.5 19.5H4v-3M17.5 19.5H20v-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
         <path d="M6.2 12h2.8l1.6-3.5 2.2 6.8 1.7-3.3h3.3" stroke="#5EEAD4" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -425,6 +491,22 @@
         <rect x="5.4" y="6.4" width="13.2" height="11.2" rx="1" stroke="#F2D59B" stroke-width="0.9" opacity="0.5"/>
         <path d="M8 10l2.5 2-2.5 2" stroke="#D85D87" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         <path d="M12.2 14h3.8" stroke="#F2D59B" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.5" y="4.2" width="17" height="15.6" rx="2" fill="rgba(216,93,135,0.12)" stroke="currentColor" stroke-width="1.5"/>
+        <circle cx="8.6" cy="9.2" r="1.5" fill="#D85D87" stroke="#F2D59B" stroke-width="1"/>
+        <path d="M4.6 17.4l4.5-4.4 3.1 2.7 3.6-4.1 3.6 4.4" stroke="#F2D59B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="rgba(216,93,135,0.12)" stroke="currentColor" stroke-width="1.5"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.2" stroke="#F2D59B" stroke-width="1.3"/>
+        <path d="M3.8 12h16.4M5.6 8.3h12.8M5.6 15.7h12.8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        <circle cx="15.6" cy="8.3" r="1.3" fill="#D85D87"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="1.6" fill="rgba(216,93,135,0.14)" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M3.5 3.5l4.2 4.2M7.7 4.2v3.5H4.2" stroke="#F2D59B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 20.5l-4.2-4.2M16.3 19.8v-3.5h3.5" stroke="#D85D87" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="4" y="4" width="16" height="16" rx="2" fill="rgba(216,93,135,0.12)" stroke="currentColor" stroke-width="1.4"/>
@@ -518,6 +600,22 @@
         <circle cx="6" cy="6.8" r="0.6" fill="#DDD5C7" opacity="0.6"/>
         <circle cx="18" cy="6.8" r="0.6" fill="#DDD5C7" opacity="0.6"/>
       </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.5" y="4.2" width="17" height="15.6" rx="2.2" fill="rgba(20,17,14,0.78)" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="8.6" cy="9.2" r="1.5" fill="#CCA059"/>
+        <path d="M4.6 17.4l4.5-4.4 3.1 2.7 3.6-4.1 3.6 4.4" stroke="#6BA892" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="rgba(204,160,89,0.08)" stroke="currentColor" stroke-width="1.6"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.2" stroke="#DDD5C7" stroke-width="1.35"/>
+        <path d="M3.8 12h16.4M5.6 8.3h12.8M5.6 15.7h12.8" stroke="#6BA892" stroke-width="1.3" stroke-linecap="round"/>
+        <circle cx="15.6" cy="8.3" r="1.3" fill="#CCA059"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="1.8" fill="rgba(20,17,14,0.78)" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M3.5 3.5l4.2 4.2M7.7 4.2v3.5H4.2" stroke="#CCA059" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 20.5l-4.2-4.2M16.3 19.8v-3.5h3.5" stroke="#6BA892" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="3.5" y="5" width="17" height="14" rx="2.2" fill="rgba(20,17,14,0.8)" stroke="currentColor" stroke-width="1.5"/>
         <path d="M6.2 12.2h2.8l1.6-3.4 2.2 6.4 1.6-3h3.2" stroke="#CCA059" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -602,6 +700,23 @@
         <polyline points="7.6 11.8 10.2 13.9 7.6 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         <line x1="12.2" y1="16" x2="16.2" y2="16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
       </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.4" y="4.2" width="17.2" height="15.6" rx="3.4" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
+        <circle cx="8.6" cy="9.2" r="1.5" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.35"/>
+        <path d="M4.6 17.4l4.5-4.4 3.1 2.7 3.6-4.1 3.6 4.4" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="6.4" y1="6.3" x2="12.2" y2="6.3" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.05" stroke-linecap="round"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.2" stroke="currentColor" stroke-opacity="0.72" stroke-width="1.35"/>
+        <path d="M3.8 12h16.4M5.6 8.3h12.8M5.6 15.7h12.8" stroke="currentColor" stroke-opacity="0.65" stroke-width="1.25" stroke-linecap="round"/>
+        <path d="M7.6 6.8c1.4-1 3-1.5 4.4-1.4" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.1" stroke-linecap="round"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2.4" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <path d="M3.5 3.5l4.2 4.2M7.7 4.2v3.5H4.2" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 20.5l-4.2-4.2M16.3 19.8v-3.5h3.5" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <circle cx="12" cy="12" r="8.4" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.55"/>
         <path d="M7.2 12.2h2.4l1.5-3.2 2 6.2 1.5-3h2.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -683,6 +798,22 @@
         <polyline points="7.6 11.8 10.2 13.9 7.6 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
         <line x1="12.2" y1="16" x2="16.2" y2="16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
       </svg>`,
+      "card-image": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="3.4" y="4.2" width="17.2" height="15.6" rx="3" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <circle cx="8.6" cy="9.2" r="1.4" fill="#f1f5f9"/>
+        <path d="M4.6 17.4l4.5-4.4 3.1 2.7 3.6-4.1 3.6 4.4" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
+      "card-region": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="12" cy="12" r="8.2" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.55"/>
+        <ellipse cx="12" cy="12" rx="3.8" ry="8.2" stroke="currentColor" stroke-opacity="0.72" stroke-width="1.35"/>
+        <path d="M3.8 12h16.4M5.6 8.3h12.8M5.6 15.7h12.8" stroke="currentColor" stroke-opacity="0.62" stroke-width="1.25" stroke-linecap="round"/>
+        <circle cx="15.6" cy="8.3" r="1.2" fill="#f1f5f9"/>
+      </svg>`,
+      "card-compress": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2.2" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.55"/>
+        <path d="M3.5 3.5l4.2 4.2M7.7 4.2v3.5H4.2" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M20.5 20.5l-4.2-4.2M16.3 19.8v-3.5h3.5" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`,
       "kpi-total": `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <rect x="3.6" y="4.6" width="16.8" height="14.8" rx="3.4" fill="currentColor" fill-opacity="0.13" stroke="currentColor" stroke-width="1.55"/>
         <path d="M6.8 12.2h2.5l1.5-3.2 2.1 6.2 1.5-3h2.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -714,10 +845,7 @@
     "card-anatomy": "card-think",
     "card-scope": "nav-params",
     "card-prefill": "card-health",
-    "card-image": "card-models",
-    "card-region": "card-cookie",
     "card-retry": "kpi-retry",
-    "card-compress": "nav-logs",
     "card-stream": "kpi-total"
   };
 

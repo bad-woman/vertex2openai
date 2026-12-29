@@ -39,6 +39,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/static/app.css" />
+  <link rel="stylesheet" href="/static/motion-kit.css" />
 </head>
 <body data-avatar-mood="idle">
   <a class="skip-link" href="#mainContent">跳至主内容</a>
@@ -72,7 +73,7 @@
 
   <!-- Mobile Theme & Preferences Bottom Sheet (Click-Triggered, Zero Edge-Swipe Conflict) -->
   <div class="mob-sheet-scrim" id="mobSheetScrim" onclick="closeMobileThemeSheet()" aria-hidden="true"></div>
-  <div class="mob-sheet" id="mobileThemeSheet" role="dialog" aria-modal="true" aria-labelledby="mobSheetTitle" aria-hidden="true">
+  <div class="mob-sheet" id="mobileThemeSheet" role="dialog" aria-modal="true" aria-labelledby="mobSheetTitle" aria-hidden="true" inert>
     <div class="mob-sheet-head">
       <div class="mob-sheet-head-left">
         <span class="mob-sheet-title" id="mobSheetTitle"><span class="title-ico sheet-ico" data-theme-icon="sheet-theme"></span>主题外观与偏好</span>
@@ -373,7 +374,7 @@
                     <span class="card-icon" data-theme-icon="ch-express">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                     </span>
-                    <span translate="no">Express API Key</span>（标准模式）
+                    <span><span translate="no">Express API Key</span>（标准模式）</span>
                   </div>
                   <span class="choice-radio" aria-hidden="true"></span>
                 </div>
@@ -390,7 +391,7 @@
                     <span class="card-icon mint" data-theme-icon="ch-cookie">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                     </span>
-                    <span translate="no">Cookie</span> 直连反代（Studio 模式）
+                    <span><span translate="no">Cookie</span> 直连反代（Studio 模式）</span>
                   </div>
                   <span class="choice-radio" aria-hidden="true"></span>
                 </div>
@@ -418,7 +419,7 @@
                   </div>
                 </div>
                 <div class="flex-row">
-                  <button type="button" class="btn btn-ghost btn-sm" onclick="probeAllKeys()">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btnProbeAllKeys" onclick="probeAllKeys(this)">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     探测全部项目
                   </button>
@@ -428,8 +429,10 @@
                   </button>
                 </div>
               </div>
-              <div id="h_keys" class="help-drawer help-drawer-top">
-                <strong>自动保存与即添即探</strong>：点「添加 Key」粘贴后，移开输入框（或按回车）即自动保存并后台探测归属 Project ID；启用/停用或修改 Project ID 也会立即生效。每把 Key 的累计成功与失败次数通过非敏感 SHA-256 指纹长久绑定，删改调序不串号。
+              <div id="h_keys" class="help-drawer help-drawer-top" aria-hidden="true" inert>
+                <div class="help-drawer-inner">
+                  <strong>自动保存与即添即探</strong>：点「添加 Key」粘贴后，移开输入框（或按回车）即自动保存并后台探测归属 Project ID；启用/停用或修改 Project ID 也会立即生效。每把 Key 的累计成功与失败次数通过非敏感 SHA-256 指纹长久绑定，删改调序不串号。
+                </div>
               </div>
 
               <div class="key-pool" id="keyPoolList"></div>
@@ -455,8 +458,10 @@
                   成功 0 次
                 </span>
               </div>
-              <div id="h_ck" class="help-drawer help-drawer-top">
-                <strong>Cookie 维护说明</strong>：Cookie 通常可维持数周。当日志出现 <code translate="no">aiplatform.endpoints.predict denied</code> 权限错误时，重新从已登录的 <code translate="no">console.cloud.google.com</code> 复制完整 Request Cookie（或用 Cookie-Editor 导出 JSON）粘贴保存即可。
+              <div id="h_ck" class="help-drawer help-drawer-top" aria-hidden="true" inert>
+                <div class="help-drawer-inner">
+                  <strong>Cookie 维护说明</strong>：Cookie 通常可维持数周。当日志出现 <code translate="no">aiplatform.endpoints.predict denied</code> 权限错误时，重新从已登录的 <code translate="no">console.cloud.google.com</code> 复制完整 Request Cookie（或用 Cookie-Editor 导出 JSON）粘贴保存即可。
+                </div>
               </div>
 
               <div class="form-grid-2">
@@ -473,7 +478,7 @@
                 </div>
                 <div class="field-group field-group-end">
                   <div class="flex-row">
-                    <button type="button" class="btn btn-primary" onclick="saveCookie()">
+                    <button type="button" class="btn btn-primary" id="btnSaveCookie" onclick="saveCookie(this)">
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                       保存并校验 Cookie
                     </button>
@@ -536,14 +541,16 @@
                   附加 System / 模拟预填充（可选）
                 </button>
 
-                <div class="lab-optional" id="labOptionalArea">
-                  <div class="field-group">
-                    <label class="field-label" for="labSystem">System Prompt（可选）</label>
-                    <textarea id="labSystem" class="field-textarea field-textarea-sm" placeholder="可选系统指令…" oninput="refreshLabInspector()"></textarea>
-                  </div>
-                  <div class="field-group">
-                    <label class="field-label" for="labPrefill">Assistant 模拟预填充（可选）</label>
-                    <textarea id="labPrefill" class="field-textarea field-textarea-sm" placeholder="可选尾部 assistant 预填充片段…" oninput="refreshLabInspector()"></textarea>
+                <div class="lab-optional" id="labOptionalArea" aria-hidden="true" inert>
+                  <div class="collapse-inner">
+                    <div class="field-group">
+                      <label class="field-label" for="labSystem">System Prompt（可选）</label>
+                      <textarea id="labSystem" class="field-textarea field-textarea-sm" placeholder="可选系统指令…" oninput="refreshLabInspector()"></textarea>
+                    </div>
+                    <div class="field-group">
+                      <label class="field-label" for="labPrefill">Assistant 模拟预填充（可选）</label>
+                      <textarea id="labPrefill" class="field-textarea field-textarea-sm" placeholder="可选尾部 assistant 预填充片段…" oninput="refreshLabInspector()"></textarea>
+                    </div>
                   </div>
                 </div>
 
@@ -685,7 +692,7 @@
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                     恢复全局默认
                   </button>
-                  <button type="button" class="btn btn-primary btn-sm scope-btn-primary" id="btnScopeSave" onclick="saveParams('model')">
+                  <button type="button" class="btn btn-primary btn-sm scope-btn-primary" id="btnScopeSave" onclick="saveParams('model', this)">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                     <span id="btnScopeSaveText">保存为全局默认</span>
                   </button>
@@ -733,9 +740,11 @@
                       <option value="high">high（深度思考）</option>
                       <option value="xhigh">xhigh（超高思考 · Helium / Neon / Hydrogen，其余降级 high）</option>
                     </select>
-                    <div id="h_tl" class="help-drawer">
-                      按模型能力白名单自动校验档位边界：支持五档的机型（如 <code translate="no">gemini-helium</code>）可使用全部档位；不支持 <code translate="no">minimal</code> 的机型最低自动发送 <code translate="no">low</code>；不支持 <code translate="no">xhigh</code> 的机型自动降级为 <code translate="no">high</code>。
-                      <div><span class="help-code" translate="no">thinking_g3_level (thinking_level)</span></div>
+                    <div id="h_tl" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        按模型能力白名单自动校验档位边界：支持五档的机型（如 <code translate="no">gemini-helium</code>）可使用全部档位；不支持 <code translate="no">minimal</code> 的机型最低自动发送 <code translate="no">low</code>；不支持 <code translate="no">xhigh</code> 的机型自动降级为 <code translate="no">high</code>。
+                        <div><span class="help-code" translate="no">thinking_g3_level (thinking_level)</span></div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -751,9 +760,11 @@
                       <option value="off">关闭原生思考（酒馆角色扮演推荐）</option>
                       <option value="console">强制使用上方档位（忽略客户端）</option>
                     </select>
-                    <div id="h_ntm" class="help-drawer">
-                      <strong>酒馆（SillyTavern）角色扮演推荐选「关闭原生思考」</strong>：自动忽略前端传来的 <code translate="no">reasoning_effort=xhigh</code>，将思考压到该模型最低合法档并剥离原生思考块，避免挤占正文额度。
-                      <div><span class="help-code" translate="no">native_thinking_mode: request | off | console</span></div>
+                    <div id="h_ntm" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        <strong>酒馆（SillyTavern）角色扮演推荐选「关闭原生思考」</strong>：自动忽略前端传来的 <code translate="no">reasoning_effort=xhigh</code>，将思考压到该模型最低合法档并剥离原生思考块，避免挤占正文额度。
+                        <div><span class="help-code" translate="no">native_thinking_mode: request | off | console</span></div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -789,9 +800,11 @@
                       <span class="switch-track" aria-hidden="true"></span>
                     </span>
                   </div>
-                  <div id="h_sbox" class="help-drawer">
-                    使用固定单字段工具 <code translate="no">compose_reply</code> 与 <code translate="no">mode: ANY</code> 受限解码包裹回复正文，保持 Vertex 隐式前缀缓存命中；自动适配普通回复与预填充续写（生图与联网搜索自动旁路）。
-                    <div><span class="help-code" translate="no">synthetic_sandbox_enabled</span></div>
+                  <div id="h_sbox" class="help-drawer" aria-hidden="true" inert>
+                    <div class="help-drawer-inner">
+                      使用固定单字段工具 <code translate="no">compose_reply</code> 与 <code translate="no">mode: ANY</code> 受限解码包裹回复正文，保持 Vertex 隐式前缀缓存命中；自动适配普通回复与预填充续写（生图与联网搜索自动旁路）。
+                      <div><span class="help-code" translate="no">synthetic_sandbox_enabled</span></div>
+                    </div>
                   </div>
                 </div>
 
@@ -811,13 +824,15 @@
                       <option value="off">关闭兼容</option>
                     </select>
                   </div>
-                  <div id="h_pfm" class="help-drawer">
-                    内置未闭合标签思维链守卫与流式去重：<br/>
-                    • <strong>智能并入（默认）</strong>：将末尾预填充并入最后一条 user 末尾，输出侧自动拼回与去重。<br/>
-                    • <strong>保留模型轮次</strong>：保留 assistant 预填充轮次，在其后补简短 user 推动语。<br/>
-                    • <strong>最小占位</strong>：仅补占位 user 保证不报错，不拼回预填充。<br/>
-                    • <strong>关闭兼容</strong>：原样下发。
-                    <div><span class="help-code" translate="no">prefill_mode: smart | keep_turn | minimal | off</span></div>
+                  <div id="h_pfm" class="help-drawer" aria-hidden="true" inert>
+                    <div class="help-drawer-inner">
+                      内置未闭合标签思维链守卫与流式去重：<br/>
+                      • <strong>智能并入（默认）</strong>：将末尾预填充并入最后一条 user 末尾，输出侧自动拼回与去重。<br/>
+                      • <strong>保留模型轮次</strong>：保留 assistant 预填充轮次，在其后补简短 user 推动语。<br/>
+                      • <strong>最小占位</strong>：仅补占位 user 保证不报错，不拼回预填充。<br/>
+                      • <strong>关闭兼容</strong>：原样下发。
+                      <div><span class="help-code" translate="no">prefill_mode: smart | keep_turn | minimal | off</span></div>
+                    </div>
                   </div>
                 </div>
 
@@ -835,9 +850,11 @@
                       <span class="switch-track" aria-hidden="true"></span>
                     </span>
                   </div>
-                  <div id="h_pst" class="help-drawer">
-                    检测到请求末尾带预填充时，自动将模型的原生思考压到最低并不回传，让预设自带的思维链接管。
-                    <div><span class="help-code" translate="no">prefill_suppress_thinking</span></div>
+                  <div id="h_pst" class="help-drawer" aria-hidden="true" inert>
+                    <div class="help-drawer-inner">
+                      检测到请求末尾带预填充时，自动将模型的原生思考压到最低并不回传，让预设自带的思维链接管。
+                      <div><span class="help-code" translate="no">prefill_suppress_thinking</span></div>
+                    </div>
                   </div>
                 </div>
 
@@ -855,9 +872,11 @@
                         <button type="button" class="help-btn" onclick="toggleHelpById(this,'h_injs')" aria-expanded="false" aria-controls="h_injs" aria-label="附加 system 指令说明">?</button>
                       </div>
                       <textarea id="inject_system_instruction" class="field-textarea field-textarea-sm mono" placeholder="留空表示不注入（酒馆用户已有预设请留空）" oninput="onParamChange()"></textarea>
-                      <div id="h_injs" class="help-drawer">
-                        追加到客户端 system 提示词之后，适合 NextChat / RikkaHub 等无预设管理器的轻量客户端。
-                        <div><span class="help-code" translate="no">inject_system_instruction</span></div>
+                      <div id="h_injs" class="help-drawer" aria-hidden="true" inert>
+                        <div class="help-drawer-inner">
+                          追加到客户端 system 提示词之后，适合 NextChat / RikkaHub 等无预设管理器的轻量客户端。
+                          <div><span class="help-code" translate="no">inject_system_instruction</span></div>
+                        </div>
                       </div>
                     </div>
                     <div class="field-group">
@@ -866,9 +885,11 @@
                         <button type="button" class="help-btn" onclick="toggleHelpById(this,'h_injp')" aria-expanded="false" aria-controls="h_injp" aria-label="自动注入预填充说明">?</button>
                       </div>
                       <textarea id="inject_prefill" class="field-textarea field-textarea-sm mono" placeholder="留空表示不注入" oninput="onParamChange()"></textarea>
-                      <div id="h_injp" class="help-drawer">
-                        仅当客户端请求未带预填充时自动补一条 assistant 预填充；若客户端已自带预填充则自动跳过。
-                        <div><span class="help-code" translate="no">inject_prefill</span></div>
+                      <div id="h_injp" class="help-drawer" aria-hidden="true" inert>
+                        <div class="help-drawer-inner">
+                          仅当客户端请求未带预填充时自动补一条 assistant 预填充；若客户端已自带预填充则自动跳过。
+                          <div><span class="help-code" translate="no">inject_prefill</span></div>
+                        </div>
                       </div>
                     </div>
                     <div class="field-group">
@@ -877,9 +898,11 @@
                         <button type="button" class="help-btn" onclick="toggleHelpById(this,'h_pfi')" aria-expanded="false" aria-controls="h_pfi" aria-label="自定义续写引导模板说明">?</button>
                       </div>
                       <textarea id="prefill_instruction" class="field-textarea field-textarea-sm mono" placeholder="留空表示使用内置默认续写引导语" oninput="onParamChange()"></textarea>
-                      <div id="h_pfi" class="help-drawer">
-                        留空即使用内置默认续写引导语（生图模型留空时会自动换用要求输出图片的专用指令）。
-                        <div><span class="help-code" translate="no">prefill_instruction</span></div>
+                      <div id="h_pfi" class="help-drawer" aria-hidden="true" inert>
+                        <div class="help-drawer-inner">
+                          留空即使用内置默认续写引导语（生图模型留空时会自动换用要求输出图片的专用指令）。
+                          <div><span class="help-code" translate="no">prefill_instruction</span></div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -932,9 +955,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_isi" class="help-drawer">
-                      开启后，system 提示词中的画风、构图要求会随生图请求一并下发给生图模型。
-                      <div><span class="help-code" translate="no">image_system_instruction</span></div>
+                    <div id="h_isi" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        开启后，system 提示词中的画风、构图要求会随生图请求一并下发给生图模型。
+                        <div><span class="help-code" translate="no">image_system_instruction</span></div>
+                      </div>
                     </div>
                   </div>
 
@@ -951,9 +976,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_ipf" class="help-drawer">
-                      默认关闭，避免角色扮演的思考标签误注入给生图模型。若需用预填充引导画风可针对生图模型单独开启。
-                      <div><span class="help-code" translate="no">inject_prefill_for_image</span></div>
+                    <div id="h_ipf" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        默认关闭，避免角色扮演的思考标签误注入给生图模型。若需用预填充引导画风可针对生图模型单独开启。
+                        <div><span class="help-code" translate="no">inject_prefill_for_image</span></div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -970,7 +997,7 @@
                 <h2 class="card-title">全局基础设施与容灾策略</h2>
                 <div class="card-sub">对所有模型与通道统一生效（区域钉定、退避重试、输入图片压缩、流式保活与弱网续传）</div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" onclick="saveParams('global')">
+              <button type="button" class="btn btn-primary btn-sm" id="btnGlobalSave" onclick="saveParams('global', this)">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
                 保存全局设置
               </button>
@@ -1043,9 +1070,11 @@
                         </optgroup>
                       </select>
                     </div>
-                    <div id="h_loc" class="help-drawer">
-                      决定 Express 标准模式请求钉定到哪个区域，优先使用当前选中 Key 自有的 Project ID 拼装完整资源路径并切换真实端点域名：<code translate="no">global</code> 走 <code translate="no">aiplatform.googleapis.com</code>（支持 Priority PayGo），<code translate="no">us</code>/<code translate="no">eu</code> 走官方 REP 多区域域名（<code translate="no">aiplatform.{us|eu}.rep.googleapis.com</code>），单区域走 <code translate="no">{region}-aiplatform.googleapis.com</code>；若钉定路径失败会自动回退全局裸模型名重试一次。
-                      <div><span class="help-code" translate="no">express_location</span></div>
+                    <div id="h_loc" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        决定 Express 标准模式请求钉定到哪个区域，优先使用当前选中 Key 自有的 Project ID 拼装完整资源路径并切换真实端点域名：<code translate="no">global</code> 走 <code translate="no">aiplatform.googleapis.com</code>（支持 Priority PayGo），<code translate="no">us</code>/<code translate="no">eu</code> 走官方 REP 多区域域名（<code translate="no">aiplatform.{us|eu}.rep.googleapis.com</code>），单区域走 <code translate="no">{region}-aiplatform.googleapis.com</code>；若钉定路径失败会自动回退全局裸模型名重试一次。
+                        <div><span class="help-code" translate="no">express_location</span></div>
+                      </div>
                     </div>
                   </div>
                   <div class="setting-item">
@@ -1062,17 +1091,21 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_loc_fb" class="help-drawer">
-                      采用「外层按整圈换区 + 内层照旧轮询 Key」策略：第 1 圈所有 Key 均先打主区域以保隐式前缀缓存；仅当一整圈全部遇 429/503 并完成周期退避后，第 2 圈才整体切到备用区域 1，依此类推循环。切换 <code translate="no">us</code>/<code translate="no">eu</code> 会走官方 REP 多区域域名（<code translate="no">aiplatform.{us|eu}.rep.googleapis.com</code>），单区域会走 <code translate="no">{region}-aiplatform.googleapis.com</code>；与多 Key 轮询及 Cookie 跨通道兜底无冲突，且模型不支持的区域会在首次 404 后自动跳过（30 分钟内不再重复探测）。默认关闭。
-                      <div><span class="help-code" translate="no">express_location_fallback_enabled / express_location_fallbacks</span></div>
-                    </div>
-                    <div id="locFallbackPanel" class="loc-fb-panel is-hidden">
-                      <div class="loc-fb-add-row">
-                        <select id="locFallbackPicker" class="field-select loc-fb-select" aria-label="选择要添加的备用区域"></select>
-                        <button type="button" class="btn btn-ghost btn-sm" onclick="addFallbackLocation()">+ 添加</button>
-                        <button type="button" id="btnClearLocFallbacks" class="btn btn-ghost btn-sm is-hidden" onclick="clearFallbackLocations()">清空</button>
+                    <div id="h_loc_fb" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        采用「外层按整圈换区 + 内层照旧轮询 Key」策略：第 1 圈所有 Key 均先打主区域以保隐式前缀缓存；仅当一整圈全部遇 429/503 并完成周期退避后，第 2 圈才整体切到备用区域 1，依此类推循环。切换 <code translate="no">us</code>/<code translate="no">eu</code> 会走官方 REP 多区域域名（<code translate="no">aiplatform.{us|eu}.rep.googleapis.com</code>），单区域会走 <code translate="no">{region}-aiplatform.googleapis.com</code>；与多 Key 轮询及 Cookie 跨通道兜底无冲突，且模型不支持的区域会在首次 404 后自动跳过（30 分钟内不再重复探测）。默认关闭。
+                        <div><span class="help-code" translate="no">express_location_fallback_enabled / express_location_fallbacks</span></div>
                       </div>
-                      <div id="locFallbackList" class="loc-fb-list" aria-live="polite"></div>
+                    </div>
+                    <div id="locFallbackPanel" class="loc-fb-panel" aria-hidden="true" inert>
+                      <div class="collapse-inner">
+                        <div class="loc-fb-add-row">
+                          <select id="locFallbackPicker" class="field-select loc-fb-select" aria-label="选择要添加的备用区域"></select>
+                          <button type="button" class="btn btn-ghost btn-sm" onclick="addFallbackLocation()">+ 添加</button>
+                          <button type="button" id="btnClearLocFallbacks" class="btn btn-ghost btn-sm is-hidden" onclick="clearFallbackLocations()">清空</button>
+                        </div>
+                        <div id="locFallbackList" class="loc-fb-list" aria-live="polite"></div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1112,9 +1145,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_ccf" class="help-drawer">
-                      开启后，当主通道的所有凭证报错、限流或失效时，自动无缝切换至另一通道的可用凭证接力完成回复。
-                      <div><span class="help-code" translate="no">retry_max / retry_backoff_seconds / cross_channel_fallback</span></div>
+                    <div id="h_ccf" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        开启后，当主通道的所有凭证报错、限流或失效时，自动无缝切换至另一通道的可用凭证接力完成回复。
+                        <div><span class="help-code" translate="no">retry_max / retry_backoff_seconds / cross_channel_fallback</span></div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1180,9 +1215,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_fks" class="help-drawer">
-                      开启后在等待长思考模型生成期间，按下方间隔持续向客户端发送保活帧，防止前端 60s 超时断连。双通道均生效。
-                      <div><span class="help-code" translate="no">fake_streaming / fake_streaming_interval</span></div>
+                    <div id="h_fks" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        开启后在等待长思考模型生成期间，按下方间隔持续向客户端发送保活帧，防止前端 60s 超时断连。双通道均生效。
+                        <div><span class="help-code" translate="no">fake_streaming / fake_streaming_interval</span></div>
+                      </div>
                     </div>
                     <div class="setting-row sub-indent">
                       <label for="fake_streaming_interval">└ 假流式心跳间隔（秒）</label>
@@ -1203,9 +1240,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_rsm" class="help-drawer">
-                      将上游回复写入带序号内存缓冲区，客户端断网重连可凭 <code translate="no">Last-Event-ID</code> 或 <code translate="no">?resume_from=</code> 无损续传；首包产出前若前端主动停止，后台 1.5s 内立即止损取消。
-                      <div><span class="help-code" translate="no">resumable_enabled / resumable_ttl_seconds / resumable_max_streams</span></div>
+                    <div id="h_rsm" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        将上游回复写入带序号内存缓冲区，客户端断网重连可凭 <code translate="no">Last-Event-ID</code> 或 <code translate="no">?resume_from=</code> 无损续传；首包产出前若前端主动停止，后台 1.5s 内立即止损取消。
+                        <div><span class="help-code" translate="no">resumable_enabled / resumable_ttl_seconds / resumable_max_streams</span></div>
+                      </div>
                     </div>
                     <div class="setting-row sub-indent">
                       <label for="resumable_ttl_seconds">└ 续传缓冲保留时长（秒）</label>
@@ -1230,9 +1269,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_rr" class="help-drawer">
-                      开启后新请求按顺序轮流从下一个 Express Key 开始调用；关闭则随机挑选起始 Key。无论是否开启，单次请求触发重试时都会自动遍历其余健康 Key。
-                      <div><span class="help-code" translate="no">roundrobin</span></div>
+                    <div id="h_rr" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        开启后新请求按顺序轮流从下一个 Express Key 开始调用；关闭则随机挑选起始 Key。无论是否开启，单次请求触发重试时都会自动遍历其余健康 Key。
+                        <div><span class="help-code" translate="no">roundrobin</span></div>
+                      </div>
                     </div>
                   </div>
 
@@ -1249,9 +1290,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_ss" class="help-drawer">
-                      在模型回复末尾附加可折叠的 Google 安全分类评分详情块。
-                      <div><span class="help-code" translate="no">safety_score</span></div>
+                    <div id="h_ss" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        在模型回复末尾附加可折叠的 Google 安全分类评分详情块。
+                        <div><span class="help-code" translate="no">safety_score</span></div>
+                      </div>
                     </div>
                   </div>
 
@@ -1268,9 +1311,11 @@
                         <span class="switch-track" aria-hidden="true"></span>
                       </span>
                     </div>
-                    <div id="h_dbg" class="help-drawer">
-                      在运行日志打印发给 Google 的完整出站参数、工具 Schema 与末尾消息断点，并在流结束或异常时输出首尾候选包原始结构。
-                      <div><span class="help-code" translate="no">debug_outbound</span></div>
+                    <div id="h_dbg" class="help-drawer" aria-hidden="true" inert>
+                      <div class="help-drawer-inner">
+                        在运行日志打印发给 Google 的完整出站参数、工具 Schema 与末尾消息断点，并在流结束或异常时输出首尾候选包原始结构。
+                        <div><span class="help-code" translate="no">debug_outbound</span></div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1368,15 +1413,15 @@
   </nav>
 
   <!-- FLOATING UNSAVED-CHANGES BAR -->
-  <div class="dirty-bar-wrap" id="dirtyBarWrap" role="region" aria-label="未保存的配置修改">
+  <div class="dirty-bar-wrap" id="dirtyBarWrap" role="region" aria-label="未保存的配置修改" aria-hidden="true" inert>
     <div class="dirty-bar">
       <div class="dirty-msg">
         <span class="dirty-dot" aria-hidden="true"></span>
-        <span id="dirtyBarText">检测到 1 项未保存的配置改动</span>
+        <span id="dirtyBarText">1 项改动未保存</span>
       </div>
       <div class="dirty-actions">
         <button type="button" class="btn btn-ghost btn-sm" onclick="discardParams()">撤销修改</button>
-        <button type="button" class="btn btn-primary btn-sm" onclick="saveParams()">保存配置</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnDirtySave" onclick="saveParams('all', this)">保存配置</button>
       </div>
     </div>
   </div>
@@ -1389,7 +1434,7 @@
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost btn-sm" onclick="closeDirtyModal()">留在此页</button>
         <button type="button" class="btn btn-danger-soft btn-sm" onclick="confirmDirtyAction(false)">放弃并切换</button>
-        <button type="button" class="btn btn-primary btn-sm" onclick="confirmDirtyAction(true)">保存并切换</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnDirtyModalSave" onclick="confirmDirtyAction(true, this)">保存并切换</button>
       </div>
     </div>
   </dialog>
@@ -1411,6 +1456,7 @@
 
   <script src="/static/theme-icons.js"></script>
   <script src="/static/theme-fx.js"></script>
+  <script src="/static/motion-kit.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

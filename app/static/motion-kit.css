@@ -1,0 +1,1100 @@
+/* =====================================================================
+   agentplatform2api · Motion Kit Stylesheet (100% Offline, Zero CDN)
+   Loaded right after app.css in index.html & login.html.
+   - 8-theme tiered easing (cubic-bezier defaults + CSS linear() springs)
+   - NumberFlow tabular digit reels, SVG donut/meter smoothing
+   - True sliding .seg-slider pill, 0fr -> 1fr collapsible drawers
+   - Three-state buttons, tactile switch squash-stretch, pointer sortable
+   - Liquid Glass Tier-1 focal Fresnel & desktop-only specular spotlight
+   - Strict prefers-reduced-motion & data-fx-paused="1" guards
+   ===================================================================== */
+
+/* =====================================================================
+   1. 8-THEME TIERED EASING TOKENS (BEZIER BASELINE + LINEAR() SPRINGS)
+   ===================================================================== */
+:root {
+  --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --dur-spring: 360ms;
+  --lg-mx: 50%;
+  --lg-my: 50%;
+}
+
+/* Eye-Care Themes: Strictly Zero Overshoot, Calm Damped Deceleration */
+:root:is([data-theme="paper-day"], [data-theme="vinyl-night"]) {
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-spring: 300ms;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  /* Neo-Pop Hybrid: Crisp Punchy Comic Spring (Light Subtle Bounce) */
+  :root[data-theme="pop-day"] {
+    --ease-spring: linear(
+      0, 0.246 7%, 0.638 14%, 0.914 21%, 1.039 29%, 1.063 36%,
+      1.045 43%, 1.020 50%, 1.004 57%, 0.997 64%, 0.996 71%,
+      0.997 79%, 0.999 86%, 1.000 93%, 1
+    );
+    --dur-spring: 320ms;
+  }
+
+  /* Liquid Glass: Smooth Fluid Liquid-Damped Spring (Gentle Micro-Overshoot) */
+  :root:is([data-theme="glass-day"], [data-theme="glass-night"]) {
+    --ease-spring: linear(
+      0, 0.188 7%, 0.501 14%, 0.754 21%, 0.909 29%, 0.985 36%,
+      1.013 43%, 1.017 50%, 1.013 57%, 1.008 64%, 1.004 71%,
+      1.001 79%, 1.000 86%, 1.000 93%, 1
+    );
+    --dur-spring: 400ms;
+  }
+
+  /* M3 Themes: Emphasized Critically-Damped Curve (Zero Overshoot, Silky Settle) */
+  :root:is([data-theme="sky-day"], [data-theme="star-night"], [data-theme="lacquer-night"]) {
+    --ease-spring: linear(
+      0, 0.174 8%, 0.443 17%, 0.658 25%, 0.802 33%, 0.889 42%,
+      0.940 50%, 0.968 58%, 0.984 67%, 0.992 75%, 0.997 83%,
+      0.999 92%, 1
+    );
+    --dur-spring: 340ms;
+  }
+
+  /* Eye-Care Themes: Remain Strictly Zero-Overshoot Cubic-Bezier */
+  :root:is([data-theme="paper-day"], [data-theme="vinyl-night"]) {
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --dur-spring: 300ms;
+  }
+}
+
+/* =====================================================================
+   2. NUMBERFLOW DIGIT REEL STYLES (TABULAR-NUMS, RAZOR-SHARP ON MOBILE)
+   ===================================================================== */
+.nr-root {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  line-height: 1.15;
+  vertical-align: baseline;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+  background: none;
+}
+
+.nr-digit {
+  display: inline-block;
+  height: 1.14em;
+  line-height: 1.14em;
+  overflow: hidden;
+  overflow: clip;
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.nr-strip {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transition: transform 380ms var(--ease-enter);
+}
+
+.nr-strip.no-anim {
+  transition: none !important;
+}
+
+.nr-d {
+  display: block;
+  height: 1.14em;
+  line-height: 1.14em;
+  text-align: center;
+  flex: 0 0 auto;
+  user-select: none;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
+
+.nr-sep {
+  display: inline-block;
+  height: 1.14em;
+  line-height: 1.14em;
+  flex: 0 0 auto;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
+
+/* Safeguard visibility inside KPI / Donut / Token Totals across all 8 themes */
+.kpi-val {
+  min-width: 0;
+}
+.kpi-val .nr-root,
+.donut-pct .nr-root,
+.token-grand-total .nr-root,
+.meter-val .nr-root {
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+}
+
+/* =====================================================================
+   3. SMOOTH SVG DONUT ARCS & TOKEN RADAR METERS
+   ===================================================================== */
+#healthDonutSvg circle.donut-arc {
+  transition: stroke-dasharray 420ms var(--ease-enter),
+              stroke-dashoffset 420ms var(--ease-enter),
+              opacity 260ms var(--ease-enter);
+}
+
+#tokenRadarList .meter-fill {
+  transition: transform 420ms var(--ease-enter);
+}
+
+/* =====================================================================
+   4. SEGMENTED CONTROL TRUE SLIDING PILL (.segmented.has-slider)
+   ===================================================================== */
+.segmented.has-slider {
+  position: relative;
+  isolation: isolate;
+}
+
+.segmented.has-slider::before {
+  display: none !important;
+  content: none !important;
+}
+
+.segmented.has-slider > .seg-btn {
+  position: relative;
+  z-index: 1;
+}
+
+.segmented.has-slider > .seg-btn.active {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+
+/* Prevent 2px border width toggle wiggle in pop-day while slider paints the ink frame */
+:root[data-theme="pop-day"] .segmented.has-slider > .seg-btn.active {
+  border-width: 0 !important;
+}
+
+.seg-slider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--seg-w, 0px);
+  height: var(--seg-h, 0px);
+  transform: translate3d(var(--seg-x, 0px), var(--seg-y, 0px), 0);
+  pointer-events: none;
+  z-index: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-strong);
+  box-shadow: var(--shadow-seg);
+  will-change: transform, width;
+  transition: transform 320ms var(--ease-spring),
+              width 320ms var(--ease-spring);
+}
+
+.seg-slider.no-anim {
+  transition: none !important;
+}
+
+/* 5 Full M3 Themes (WCAG 1.4.11 >= 3:1 Active Pill Boundary + Clear Track Separation) */
+:root[data-theme="sky-day"] .segmented {
+  background: rgba(14, 130, 200, 0.14);
+  border-color: rgba(0, 104, 184, 0.28);
+}
+
+:root[data-theme="paper-day"] .segmented {
+  background: #ded4c1;
+  border-color: #b5a68e;
+}
+
+:root:is(
+  [data-theme="sky-day"],
+  [data-theme="paper-day"],
+  [data-theme="star-night"],
+  [data-theme="lacquer-night"],
+  [data-theme="vinyl-night"]
+) .seg-slider {
+  background: var(--primary-soft);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-theme="sky-day"] .seg-slider {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(6, 104, 158, 0.16);
+}
+
+:root[data-theme="paper-day"] .seg-slider {
+  background: #f6f2e8;
+  box-shadow: 0 1px 2px rgba(45, 40, 34, 0.10);
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  :root:is(
+    [data-theme="sky-day"],
+    [data-theme="paper-day"],
+    [data-theme="star-night"],
+    [data-theme="lacquer-night"],
+    [data-theme="vinyl-night"]
+  ) .seg-slider {
+    border-color: color-mix(in srgb, var(--primary) 62%, var(--border-strong));
+  }
+
+  :root:is(
+    [data-theme="star-night"],
+    [data-theme="lacquer-night"],
+    [data-theme="vinyl-night"]
+  ) .seg-slider {
+    background: color-mix(in srgb, var(--primary) 24%, var(--surface-strong));
+  }
+}
+
+/* Pop-Day Hybrid Theme */
+:root[data-theme="pop-day"] .seg-slider {
+  background: var(--pop-yellow);
+  border: 1.5px solid var(--pop-ink);
+  box-shadow: 2px 2px 0 var(--pop-ink);
+  border-radius: 999px;
+}
+
+/* Liquid Glass Themes (Recessed Track + Crisp Crystal/Titanium Capsule >= 3:1 Boundary) */
+:root[data-theme="glass-day"] .segmented {
+  background: rgba(15, 34, 56, 0.10);
+  border: 1px solid rgba(30, 56, 84, 0.22);
+  box-shadow: inset 0 1px 2px rgba(15, 34, 56, 0.08);
+}
+
+:root[data-theme="glass-day"] .seg-slider {
+  background: #ffffff;
+  border: 1.5px solid rgba(30, 75, 110, 0.62);
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 8px -2px rgba(15, 34, 56, 0.18);
+  border-radius: var(--radius-sm);
+}
+
+:root[data-theme="glass-night"] .segmented {
+  background: rgba(4, 6, 10, 0.72);
+  border: 1px solid rgba(226, 234, 244, 0.18);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="glass-night"] .seg-slider {
+  background: rgba(226, 234, 244, 0.22);
+  border: 1.5px solid rgba(226, 234, 244, 0.54);
+  box-shadow: inset 0 1px 0.8px rgba(255, 255, 255, 0.34), 0 3px 10px -2px rgba(0, 0, 0, 0.52);
+  border-radius: var(--radius-sm);
+}
+
+/* =====================================================================
+   5. SMOOTH COLLAPSIBLE DRAWERS (GRID-TEMPLATE-ROWS: 0fr -> 1fr)
+   ===================================================================== */
+
+/* 5a. Help Drawers (.help-drawer > .help-drawer-inner) */
+.help-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 180ms var(--ease-exit),
+              opacity 150ms var(--ease-exit),
+              margin-top 180ms var(--ease-exit),
+              margin-bottom 180ms var(--ease-exit),
+              padding-top 180ms var(--ease-exit),
+              padding-bottom 180ms var(--ease-exit),
+              border-color 150ms var(--ease-exit),
+              visibility 0s linear 180ms;
+}
+
+:root[data-theme] .help-drawer:not(.open):not(.is-open) {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
+  border-color: transparent;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.help-drawer.open,
+.help-drawer.is-open {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  border-top-width: 1px;
+  border-bottom-width: 1px;
+  border-color: var(--border-strong);
+  transition: grid-template-rows 280ms var(--ease-enter),
+              opacity 200ms var(--ease-enter),
+              margin-top 280ms var(--ease-enter),
+              margin-bottom 280ms var(--ease-enter),
+              padding-top 280ms var(--ease-enter),
+              padding-bottom 280ms var(--ease-enter),
+              border-color 200ms var(--ease-enter),
+              visibility 0s linear 0s;
+}
+
+.help-drawer > .help-drawer-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* 5b. Per-Model Insight Drawer (.model-insight-wrap > .collapse-inner > .model-insight) */
+.model-insight-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: grid-template-rows 180ms var(--ease-exit),
+              opacity 150ms var(--ease-exit),
+              visibility 0s linear 180ms;
+}
+
+.model-insight-wrap.is-open,
+.model-insight-wrap.open,
+.model-entry.is-open > .model-insight-wrap {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: grid-template-rows 280ms var(--ease-enter),
+              opacity 200ms var(--ease-enter),
+              visibility 0s linear 0s;
+}
+
+.model-insight-wrap > .collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* 5c. Express Fallback Location Editor (#locFallbackPanel.loc-fb-panel > .collapse-inner) */
+.loc-fb-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  gap: 0;
+  transition: grid-template-rows 180ms var(--ease-exit),
+              opacity 150ms var(--ease-exit),
+              margin-top 180ms var(--ease-exit),
+              margin-bottom 180ms var(--ease-exit),
+              padding-top 180ms var(--ease-exit),
+              padding-bottom 180ms var(--ease-exit),
+              border-color 150ms var(--ease-exit),
+              visibility 0s linear 180ms;
+}
+
+:root[data-theme] .loc-fb-panel:not(.open):not(.is-open) {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
+  border-color: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.loc-fb-panel.open,
+.loc-fb-panel.is-open {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: grid-template-rows 280ms var(--ease-enter),
+              opacity 200ms var(--ease-enter),
+              margin-top 280ms var(--ease-enter),
+              margin-bottom 280ms var(--ease-enter),
+              padding-top 280ms var(--ease-enter),
+              padding-bottom 280ms var(--ease-enter),
+              border-color 200ms var(--ease-enter),
+              visibility 0s linear 0s;
+}
+
+.loc-fb-panel > .collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.loc-fb-panel.open > .collapse-inner,
+.loc-fb-panel.is-open > .collapse-inner {
+  padding: 3px;
+  margin: -3px;
+}
+
+.loc-fb-panel.open:has(.is-sorting) > .collapse-inner,
+.loc-fb-panel.is-open:has(.is-sorting) > .collapse-inner {
+  overflow: visible;
+}
+
+/* 5d. Live Lab Optional Prompt Area (#labOptionalArea.lab-optional > .collapse-inner) */
+.lab-optional {
+  display: grid;
+  grid-template-rows: 0fr;
+  gap: 0;
+  transition: grid-template-rows 180ms var(--ease-exit),
+              opacity 150ms var(--ease-exit),
+              margin-top 180ms var(--ease-exit),
+              margin-bottom 180ms var(--ease-exit),
+              padding-top 180ms var(--ease-exit),
+              padding-bottom 180ms var(--ease-exit),
+              border-color 150ms var(--ease-exit),
+              visibility 0s linear 180ms;
+}
+
+:root[data-theme] .lab-optional:not(.open):not(.is-open) {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
+  border-color: transparent;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.lab-optional.open,
+.lab-optional.is-open {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  border-top-width: 1px;
+  border-color: var(--border);
+  transition: grid-template-rows 280ms var(--ease-enter),
+              opacity 200ms var(--ease-enter),
+              margin-top 280ms var(--ease-enter),
+              margin-bottom 280ms var(--ease-enter),
+              padding-top 280ms var(--ease-enter),
+              padding-bottom 280ms var(--ease-enter),
+              border-color 200ms var(--ease-enter),
+              visibility 0s linear 0s;
+}
+
+.lab-optional > .collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.lab-optional.open > .collapse-inner,
+.lab-optional.is-open > .collapse-inner {
+  padding: 3px;
+  margin: -3px;
+}
+
+.lab-accordion-btn svg {
+  transition: transform 220ms var(--ease-enter);
+}
+
+.lab-accordion-btn[aria-expanded="true"] svg {
+  transform: rotate(45deg);
+}
+
+/* =====================================================================
+   6. THREE-STATE BUTTON MICRO-INTERACTIONS & TACTILE PRESS
+   ===================================================================== */
+.side-btn {
+  transition: background-color var(--dur-micro) var(--ease-theme),
+              border-color var(--dur-micro) var(--ease-theme),
+              color var(--dur-micro) var(--ease-theme),
+              transform 120ms ease-out,
+              box-shadow var(--dur-micro) var(--ease-theme);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Single unified tactile press scale (excludes .lg-liquid-press, pop-day, paper-day, vinyl-night to prevent double-scaling) */
+  :root:not([data-fx-paused="1"]):not([data-theme="pop-day"]):not([data-theme="vinyl-night"]):not([data-theme="paper-day"])
+    :is(.btn, .btn-icon, .side-btn, .theme-chip, .theme-card-4, .seg-btn, .mob-tab, .mob-theme-pill-btn, .mob-sheet-toggle-btn, .channel-choice):not(:disabled):not(.lg-liquid-press):active {
+    transform: scale(0.965);
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+  }
+
+  :root:not([data-fx-paused="1"]):is([data-theme="paper-day"], [data-theme="vinyl-night"])
+    .side-btn:not(:disabled):active {
+    transform: translateY(1px);
+  }
+
+  :root:not([data-fx-paused="1"])[data-theme="pop-day"]
+    .side-btn:not(:disabled):active {
+    transform: translate(1.5px, 1.5px);
+  }
+}
+
+/* Loading State */
+:root[data-theme] :is(.btn, .btn-icon, .side-btn).btn-state-loading {
+  cursor: progress;
+}
+
+:root[data-theme] .btn-primary.btn-state-loading:disabled {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: transparent;
+  opacity: 0.82;
+  cursor: progress;
+}
+
+:root[data-theme="pop-day"] .btn-primary.btn-state-loading:disabled {
+  border-color: var(--pop-ink);
+}
+
+/* Done State (WCAG AA Contrast Across All 8 Light & Dark Themes) */
+:root[data-theme] :is(.btn, .btn-primary, .btn-ghost, .btn-icon, .side-btn).btn-state-done,
+:root[data-theme] :is(.btn, .btn-primary, .btn-ghost, .btn-icon, .side-btn).btn-state-done:hover:not(:disabled) {
+  background: var(--success-soft);
+  background-image: none;
+  color: var(--success-text);
+  border-color: var(--success);
+  box-shadow: none;
+}
+
+:root[data-theme="pop-day"] :is(.btn, .btn-primary, .btn-ghost, .btn-icon, .side-btn).btn-state-done,
+:root[data-theme="pop-day"] :is(.btn, .btn-primary, .btn-ghost, .btn-icon, .side-btn).btn-state-done:hover:not(:disabled) {
+  border-color: var(--pop-ink);
+  box-shadow: 2px 2px 0 var(--pop-ink);
+}
+
+/* Error State */
+:root[data-theme] :is(.btn, .btn-primary, .btn-ghost, .btn-icon, .side-btn).btn-state-error {
+  background: var(--danger-soft);
+  background-image: none;
+  color: var(--danger-text);
+  border-color: var(--danger);
+  box-shadow: none;
+}
+
+/* Spinner & Checkmark Draw */
+.btn-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: mkSpin 650ms linear infinite;
+}
+
+@supports (color: color-mix(in srgb, red, blue)) {
+  .btn-spinner {
+    border-color: color-mix(in srgb, currentColor 26%, transparent);
+    border-top-color: currentColor;
+  }
+}
+
+@keyframes mkSpin {
+  to { transform: rotate(360deg); }
+}
+
+.btn-check-svg,
+.btn-err-svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.btn-check-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: mkCheckDraw 260ms var(--ease-enter) forwards;
+}
+
+@keyframes mkCheckDraw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+.btn-state-label {
+  display: inline-block;
+  line-height: 1.2;
+}
+
+/* =====================================================================
+   7. SWITCH TACTILE SQUASH-STRETCH ON ACTIVE PRESS (ALL 8 THEMES)
+   Exact pixel bounds:
+   - Glass (44x24, 1.5px border -> 41px inner, 17px thumb at 2px/22px):
+     unchecked active: width 21px (2..23px <= 39px)
+     checked active:   width 21px + translateX(16px) (18..39px, exact right lock)
+   - M3 / Pop (50x30, 2px border -> 46px inner, 14px/22px thumb at 6px/22px):
+     unchecked active: width 18px (6..24px <= 44px)
+     checked active:   width 26px + translateX(12px) (18..44px, crisp 2px right margin)
+   ===================================================================== */
+
+/* Spring rebound on Liquid Glass switches (44x24px) */
+:root:is([data-theme="glass-day"], [data-theme="glass-night"]) .switch-track::after {
+  border-radius: 999px;
+  transition: transform 260ms var(--ease-spring),
+              width 180ms var(--ease-spring),
+              background-color var(--dur-short) var(--ease-theme);
+}
+
+/* Spring rebound on M3 & Pop-Day switches (50x30px) */
+:root:is(
+  [data-theme="sky-day"],
+  [data-theme="paper-day"],
+  [data-theme="pop-day"],
+  [data-theme="star-night"],
+  [data-theme="lacquer-night"],
+  [data-theme="vinyl-night"]
+) .switch-track::after {
+  border-radius: 999px;
+  transition: transform 260ms var(--ease-spring),
+              width 200ms var(--ease-spring),
+              height 200ms var(--ease-spring),
+              top 200ms var(--ease-spring),
+              background-color 200ms var(--ease-theme);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Liquid Glass Active Squash-Stretch */
+  :root:not([data-fx-paused="1"]):is([data-theme="glass-day"], [data-theme="glass-night"])
+    .switch input:not(:disabled):active + .switch-track::after {
+    width: 21px;
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+  }
+
+  :root:not([data-fx-paused="1"]):is([data-theme="glass-day"], [data-theme="glass-night"])
+    .switch input:checked:not(:disabled):active + .switch-track::after {
+    width: 21px;
+    transform: translateX(16px);
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+  }
+
+  /* 6 M3 / Pop-Day Active Squash-Stretch */
+  :root:not([data-fx-paused="1"]):is(
+    [data-theme="sky-day"],
+    [data-theme="paper-day"],
+    [data-theme="pop-day"],
+    [data-theme="star-night"],
+    [data-theme="lacquer-night"],
+    [data-theme="vinyl-night"]
+  ) .switch input:not(:disabled):active + .switch-track::after {
+    width: 18px;
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+  }
+
+  :root:not([data-fx-paused="1"]):is(
+    [data-theme="sky-day"],
+    [data-theme="paper-day"],
+    [data-theme="pop-day"],
+    [data-theme="star-night"],
+    [data-theme="lacquer-night"],
+    [data-theme="vinyl-night"]
+  ) .switch input:checked:not(:disabled):active + .switch-track::after {
+    width: 26px;
+    transform: translateX(12px);
+    transition-duration: 120ms;
+    transition-timing-function: ease-out;
+  }
+}
+
+/* =====================================================================
+   8. SORTABLE DRAG-AND-DROP (#locFallbackList & #keyPoolList)
+   Mobile-safe handle-only pointer drag, ZERO backdrop-filter on drag
+   ===================================================================== */
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color var(--dur-micro) var(--ease-theme),
+              border-color var(--dur-micro) var(--ease-theme),
+              color var(--dur-micro) var(--ease-theme);
+}
+
+.drag-handle svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .drag-handle:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+}
+
+.drag-handle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  color: var(--text);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+  color: var(--primary-text);
+  background: var(--primary-soft);
+}
+
+@media (pointer: coarse) {
+  .drag-handle {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+.is-sorting {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.is-sorting .drag-handle {
+  cursor: grabbing;
+}
+
+/* Lift main stage & host card while dragging so dragged row floats cleanly above sticky mobile chrome */
+body.mk-dragging .main-stage {
+  z-index: 60;
+}
+
+.glass-card:has(.is-dragging),
+.loc-fb-panel:has(.is-dragging) {
+  position: relative;
+  z-index: 5;
+}
+
+.is-dragging {
+  position: relative;
+  z-index: 30;
+  cursor: grabbing;
+  box-shadow: var(--shadow-float);
+  opacity: 0.96;
+  border-color: var(--primary) !important;
+  will-change: transform;
+}
+
+:root:is([data-theme="glass-day"], [data-theme="glass-night"]) .is-dragging {
+  box-shadow: var(--lg-inner-glow), var(--shadow-float);
+}
+
+.key-row.is-dragging,
+.loc-fb-item.is-dragging {
+  transition: box-shadow 160ms var(--ease-enter),
+              opacity 160ms var(--ease-enter);
+}
+
+.key-row.sort-item-moving,
+.loc-fb-item.sort-item-moving {
+  transition: transform 220ms var(--ease-spring);
+  will-change: transform;
+}
+
+/* Keep mobile rows uncramped with touch drag handles */
+@media (max-width: 767px) {
+  .loc-fb-item {
+    padding: 6px 10px 6px 6px;
+    gap: 6px 8px;
+  }
+  .loc-fb-item.is-primary {
+    padding: 8px 10px;
+  }
+  .key-main-group {
+    gap: 6px;
+  }
+  .key-main-group .drag-handle {
+    margin-inline-start: -4px;
+  }
+}
+
+@media (max-width: 520px) {
+  .loc-fb-item {
+    padding: 8px 10px;
+    gap: 6px 8px;
+  }
+  .loc-fb-item .drag-handle {
+    margin-inline-start: -4px;
+  }
+}
+
+/* =====================================================================
+   9. LIQUID GLASS TIER-1 FOCAL ENHANCEMENT (glass-day & glass-night ONLY)
+   STRICT: NEVER add backdrop-filter or SVG filter to Tier-2 .glass-card / .kpi-card
+   ===================================================================== */
+
+/* Tier-1 Mobile Nav Droplet: Layered Fresnel Lens Specular + Prismatic Chromatic Rim */
+@media (max-width: 767px) {
+  :root:is([data-theme="glass-day"], [data-theme="glass-night"]) #mobNavDroplet {
+    transition: transform var(--dur-spring) var(--ease-spring);
+  }
+
+  :root[data-theme="glass-day"] #mobNavDroplet::before {
+    background:
+      radial-gradient(110% 75% at 28% 12%, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.44) 42%, transparent 72%),
+      linear-gradient(155deg, rgba(255, 255, 255, 0.95) 0%, rgba(228, 240, 252, 0.78) 54%, rgba(214, 232, 248, 0.72) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.96);
+    box-shadow:
+      inset 0 1.5px 1.5px #ffffff,
+      inset 1px 0 1.5px rgba(130, 206, 245, 0.42),
+      inset -1px -1.5px 2px rgba(188, 208, 232, 0.38),
+      0 6px 16px -3px rgba(15, 34, 56, 0.16);
+  }
+
+  :root[data-theme="glass-night"] #mobNavDroplet::before {
+    background:
+      radial-gradient(110% 75% at 28% 10%, rgba(255, 255, 255, 0.28) 0%, rgba(210, 228, 248, 0.08) 46%, transparent 74%),
+      linear-gradient(155deg, rgba(255, 255, 255, 0.22) 0%, rgba(208, 220, 236, 0.09) 52%, rgba(180, 198, 220, 0.06) 100%);
+    border: 1px solid rgba(238, 246, 255, 0.30);
+    box-shadow:
+      inset 0 1.5px 1.5px rgba(255, 255, 255, 0.44),
+      inset 1px 0 1.5px rgba(140, 212, 252, 0.24),
+      inset -1px -1.5px 2px rgba(218, 226, 240, 0.14),
+      0 6px 16px -3px rgba(0, 0, 0, 0.52);
+  }
+}
+
+/* Tier-1 Floating Dirty Bar: Crisp Fresnel Rim + Delicate Cool-Cyan / Silver Reflection */
+:root[data-theme="glass-day"] .dirty-bar {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.98),
+    inset 1px 0 1.5px rgba(132, 204, 242, 0.34),
+    inset -1px -1px 2px rgba(24, 52, 82, 0.08),
+    var(--shadow-float);
+}
+
+:root[data-theme="glass-night"] .dirty-bar {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1.2px 1.5px rgba(246, 250, 255, 0.34),
+    inset 1px 0 1.5px rgba(140, 210, 248, 0.20),
+    inset -1px -1px 2px rgba(0, 0, 0, 0.52),
+    var(--shadow-float);
+}
+
+:root:is([data-theme="glass-day"], [data-theme="glass-night"]) .dirty-bar > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Desktop-Only Specular Pointer Spotlight on Tier-1 Chrome (Zero Cost on Mobile Touch) */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-fx-paused="1"]):is([data-theme="glass-day"], [data-theme="glass-night"])
+    :is(.page-header.has-hero-stage, .dirty-bar)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 240ms var(--ease-enter);
+  }
+
+  :root:not([data-fx-paused="1"]):is([data-theme="glass-day"], [data-theme="glass-night"])
+    .page-header.has-hero-stage::after {
+    z-index: 1;
+  }
+
+  :root:not([data-fx-paused="1"]):is([data-theme="glass-day"], [data-theme="glass-night"])
+    .dirty-bar::after {
+    z-index: 0;
+  }
+
+  :root:not([data-fx-paused="1"])[data-theme="glass-day"]
+    :is(.page-header.has-hero-stage, .dirty-bar)::after {
+    background: radial-gradient(
+      320px circle at var(--lg-mx, 50%) var(--lg-my, 50%),
+      rgba(255, 255, 255, 0.62) 0%,
+      rgba(176, 216, 248, 0.18) 38%,
+      transparent 70%
+    );
+  }
+
+  :root:not([data-fx-paused="1"])[data-theme="glass-night"]
+    :is(.page-header.has-hero-stage, .dirty-bar)::after {
+    background: radial-gradient(
+      320px circle at var(--lg-mx, 50%) var(--lg-my, 50%),
+      rgba(232, 242, 255, 0.16) 0%,
+      rgba(156, 204, 244, 0.06) 40%,
+      transparent 72%
+    );
+  }
+
+  :root:not([data-fx-paused="1"]):is([data-theme="glass-day"], [data-theme="glass-night"])
+    :is(.page-header.has-hero-stage, .dirty-bar):hover::after {
+    opacity: 1;
+  }
+}
+
+/* =====================================================================
+   10. RESTRAINED ENTRANCES (COMPOSITOR-ONLY, ZERO BLUR FILTER)
+   ===================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-fx-paused="1"]) .login-title {
+    animation: mkTextReveal 220ms var(--ease-enter) 40ms both;
+  }
+
+  :root:not([data-fx-paused="1"]) .login-subtitle {
+    animation: mkTextReveal 220ms var(--ease-enter) 100ms both;
+  }
+
+  :root:not([data-fx-paused="1"]) .tab-panel.active.tab-animate-items .page-title {
+    animation: mkTitleReveal 180ms var(--ease-enter) both;
+  }
+}
+
+@keyframes mkTextReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mkTitleReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mkPulseMinimal {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+/* =====================================================================
+   11. STRICT ACCESSIBILITY & PERFORMANCE GATES
+       (data-fx-paused="1", prefers-reduced-motion, forced-colors)
+   ===================================================================== */
+:root[data-fx-paused="1"] :is(
+  .nr-strip,
+  .seg-slider,
+  #healthDonutSvg circle.donut-arc,
+  #tokenRadarList .meter-fill,
+  .help-drawer,
+  .model-insight-wrap,
+  .loc-fb-panel,
+  .lab-optional,
+  .lab-accordion-btn svg,
+  .dirty-bar-wrap,
+  .switch-track::after,
+  .key-row.sort-item-moving,
+  .loc-fb-item.sort-item-moving,
+  #mobNavDroplet
+) {
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+}
+
+:root[data-fx-paused="1"] :is(
+  .login-title,
+  .login-subtitle,
+  .tab-panel.active.tab-animate-items .page-title
+) {
+  animation: none !important;
+}
+
+:root[data-fx-paused="1"] .btn-check-path {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+}
+
+:root[data-fx-paused="1"] .btn-spinner {
+  animation: mkPulseMinimal 1.6s ease-in-out infinite !important;
+}
+
+:root[data-fx-paused="1"] :is(.page-header.has-hero-stage, .dirty-bar)::after {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nr-strip,
+  .seg-slider,
+  #healthDonutSvg circle.donut-arc,
+  #tokenRadarList .meter-fill,
+  .help-drawer,
+  .model-insight-wrap,
+  .loc-fb-panel,
+  .lab-optional,
+  .lab-accordion-btn svg,
+  .dirty-bar-wrap,
+  .switch-track::after,
+  .key-row.sort-item-moving,
+  .loc-fb-item.sort-item-moving,
+  #mobNavDroplet {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+
+  .login-title,
+  .login-subtitle,
+  .tab-panel.active.tab-animate-items .page-title {
+    animation: none !important;
+  }
+
+  .btn-check-path {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+
+  .btn-spinner {
+    animation: mkPulseMinimal 1.8s ease-in-out infinite !important;
+  }
+
+  .page-header.has-hero-stage::after,
+  .dirty-bar::after {
+    display: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .seg-slider {
+    border: 1px solid Highlight;
+  }
+  .drag-handle:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
